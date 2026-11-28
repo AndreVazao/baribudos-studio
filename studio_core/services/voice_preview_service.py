@@ -104,15 +104,9 @@ def _synthesize_system_tts(text: str, output_path: Path, language: str) -> Dict[
                 "file_path": str(output_path),
             }
         except Exception:
-            pass
+            raise RuntimeError("Falha na síntese com o motor TTS local.") from None
 
-    _write_silent_wav(output_path, duration_seconds=max(1.5, len(text.split()) * 0.45 if text else 2.0))
-    return {
-        "ok": False,
-        "provider": "system_tts",
-        "file_path": str(output_path),
-        "fallback_used": True,
-    }
+    raise RuntimeError("Nenhum motor TTS local disponível; preview não foi gerado.")
 
 
 def _http_post_json(url: str, payload: Dict[str, Any], timeout: int = 600) -> Dict[str, Any]:
