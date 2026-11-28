@@ -557,3 +557,10 @@ A declaração final exige evidência de todos os pontos:
 - Correção aplicada em `c61e4da2`: rejeita extensões não permitidas e valida a assinatura do conteúdo antes de registar o sample (HTTP 415); o teste existente confirma que `add_voice_sample` não é chamado quando o conteúdo é inválido. A CI do novo SHA está pendente.
 - CI FFmpeg/Tauri e frontend permanecem bem; Smoke Distribution Hub V6 passou. Website PR #56 CI e visibility checks passaram no SHA `01a4bddf`.
 - Smoke de produção narrativa continua sintético: aprovação editorial 0, bundle de 5 histórias não aprovado, guia/compilação/temporada não gerados. Não equivale a produção real.
+
+
+### 28 nov 2026 — auditoria Voice Preview: falha silenciosa corrigida
+
+- O serviço de preview ainda produzia WAV silencioso quando o motor eSpeak estava ausente, enquanto a API devolvia `ok: true`; isto podia induzir a equipa editorial em erro.
+- Corrigido: ausência/falha do motor TTS local agora levanta erro explícito, não cria ficheiro silencioso nem reporta sucesso. Fallback remoto indisponível também não deve gerar um preview falso.
+- Adicionados testes negativos para engine ausente e preview que não é criado. CI será usada para validar no SHA final.
