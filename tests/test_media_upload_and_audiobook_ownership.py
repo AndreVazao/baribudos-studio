@@ -103,5 +103,27 @@ class MediaUploadAndAudiobookOwnershipTests(unittest.TestCase):
         self.assertNotIn("source_path", body["voice_sample"])
 
 
+class VoicePreviewSilentFallbackTests(unittest.TestCase):
+    def test_system_tts_does_not_create_silent_preview_when_engine_is_missing(self) -> None:
+        from studio_core.services import voice_preview_service as preview
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "preview.wav"
+            with patch.object(preview, "_espeak_command", return_value=""):
+                with self.assertRaisesRegex(RuntimeError, "Nenhum motor TTS local"):
+                    preview._synthesize_system_tts("Texto de preview", output_path, "pt-PT")
+            self.assertFalse(output_path.exists())
+
+    def test_voice_preview_fallback_does_not_report_success_without_audio_engine(self) -> None:
+        from studio_core.services import voice_preview_service as preview
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(preview, "_preview_dir", return_value=Path(temp_dir)):
+                with patch.object(preview, "_espeak_command", return_value=""):
+                    with self.assertRaisesRegex(RuntimeError, "Nenhum motor TTS local"):
+                        preview.generate_voice_preview({"provider": "system_tts", "text": "Texto"}, owner_user_id="user-1")
+            self.assertFalse(list(Path(temp_dir).glob("voice_preview_*.wav")))
+
+
 if __name__ == "__main__":
     unittest.main()
