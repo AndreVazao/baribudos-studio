@@ -24,7 +24,14 @@ export function safeExternalMediaUrl(input) {
     /^127\./.test(host) ||
     /^10\./.test(host) ||
     /^192\.168\./.test(host) ||
-    /^169\.254\./.test(host) ||
+    /^169\\.254\\./.test(host) ||
+    /^100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\./.test(host) ||
+    /^198\\.(18|19)\\./.test(host) ||
+    /^192\\.0\\.0\\./.test(host) ||
+    /^192\\.0\\.2\\./.test(host) ||
+    /^198\\.51\\.100\\./.test(host) ||
+    /^203\\.0\\.113\\./.test(host) ||
+    /^240\\./.test(host) ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
     /^fc[0-9a-f]{2}:/i.test(host) ||
     /^fe80:/i.test(host)
