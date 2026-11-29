@@ -585,3 +585,15 @@ A declaração final exige evidência de todos os pontos:
 - A PR #98 mantém head SHA b50415e91c8834ea1e6c6a745ca3df47b8336712; a validação de CI completa previamente confirmada continua aplicável a esse commit.
 - Bloqueios de produto continuam: smoke narrativo é sintético; falta gerar uma obra real e validar manualmente texto, ilustrações, vozes, EPUB, audiobook e vídeo/minissérie. Também faltam testes runtime nativos e revisão independente de segurança.
 - Sem merge, deploy, migrações de produção, pagamentos ou sandbox.
+
+
+### 29 nov 2026 — revalidação dos heads, cadeia PR #100 e auditoria de concorrência
+
+- Studio PR #98 head atualizado para `fbf44b4f79a85d77b64970565b5d51e61f4e80e2`. Workflows deste SHA: Studio CI run 46287881407, Story Production Cloud Validation run 46287881377 e Distribution Hub V6 Smoke run 46287881465 — os três concluídos com sucesso. PR continua Draft/open, mergeable reportado true.
+- Studio PR #100 head `6915114cde29f0e12b4ed6fb1854fcb1037bbecd`: Studio CI run 46282375024 success. O compare atual entre branch #98 e #100 reporta diverged: base (#98) ahead_by=2 e head (#100) behind_by=2, total_commits=13, merge-base b50415e91. Antes de integrar qualquer PR, reconciliar a branch #100 com os dois commits recentes de documentação da #98 e executar CI novamente no head reconciliado. Não fazer force-push.
+- Website PR #56 head `01a4bddf15ad196084bfb1886c2df9f3bb0f5ba3`: Website CI run 46113303515 e Repository Visibility Only run 46113303531 success.
+- Website PR #47 head `5dbea06fce0675418b6cdc7ab20bba0afbb73114`: Website CI run 45776324141 e Repository Visibility Only run 45776324143 success.
+- Revisão read-only adicional do asset registry: manifests IP/context/project consultados filtram status=published, e raw-assets também filtra published; não foi observado leak de draft através destes manifestos nesta revisão. File-serving público valida status published.
+- Follow-up de integridade: `asset_registry_service.py` lê o JSON registry, altera listas e grava o ficheiro inteiro sem lock nem escrita atómica. Chamadas concorrentes (register/update/publish/archive/rollback) podem intercalar e perder alterações ou deixar JSON truncado em crash. Não é exposição direta de segurança, mas risco de integridade/editorial. Abrir follow-up de serialização (lock interprocess + temp-file/atomic replace, testes concorrentes/crash) antes de carga multi-worker.
+- Confirmado: todas as quatro PRs continuam abertas e Draft; nenhum merge, deploy, migration, pagamento ou sandbox foi executado.
+- Gates de produto continuam bloqueados: produção narrativa real/editorial, testes manuais/visuais de media e runtime nativo, revisão independente e reconciliação/rollout de pagamentos.
