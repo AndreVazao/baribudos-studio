@@ -575,3 +575,13 @@ A declaração final exige evidência de todos os pontos:
 - Follow-up de privacidade/segurança identificado: OutputsPanel ainda permite abrir diretamente URLs HTTP(S) externas guardadas nos outputs e carregar imagens remotas sem referrer-policy explícita. Avaliar origem legítima desses links e restringir/mediar por política antes da certificação visual; não usar URLs externas como substituto de media privada autenticada.
 - CI verde não substitui runtime nativo Android/iOS, testes visuais de todos os media flows, revisão independente das rotas, nem produção editorial real. Cloud validation continua sintética; nenhuma aprovação editorial humana ou temporada real demonstrada.
 - Restrições mantidas: PRs Draft, sem merge/deploy, produção, migrações, pagamentos ou sandbox.
+
+### 29 nov 2026 — PR #100 concluída pela CI e follow-up de política de media
+
+- Studio PR #100 (security/studio-remote-media-policy-2026-11-29), head SHA 6915114cde29f0e12e6c6a745ca3df47b8336712: Studio CI run 46282375024 terminou com sucesso nos três jobs: backend-validate, frontend-build e tauri-windows-check.
+- O frontend executou npm run test:media e passou os testes de política URL; build Vite e artefacto frontend foram produzidos. O build Tauri Windows e validação backend também passaram no mesmo run.
+- A política permite apenas HTTPS externo sem credenciais, rejeita hosts locais, IPv4 privados/reservados, IPv6, esquemas não HTTP(S), e normaliza trailing-dot em hostnames antes de verificar. OutputsPanel aplica esta validação a previews e links externos; media não aprovada segue pelo endpoint autenticado de media do projeto e falha fechada se não existir autorização.
+- PR #100 continua Draft e empilhada sobre PR #98; não foi integrada. O teste client-side reduz navegação/embedding acidental, mas não é uma fronteira de segurança server-side nem substitui CSP, allowlist de domínios de negócio ou validação de origem de media no backend. URLs externas permitidas ainda requerem decisão editorial/produto sobre domínios autorizados.
+- A PR #98 mantém head SHA b50415e91c8834ea1e6c6a745ca3df47b8336712; a validação de CI completa previamente confirmada continua aplicável a esse commit.
+- Bloqueios de produto continuam: smoke narrativo é sintético; falta gerar uma obra real e validar manualmente texto, ilustrações, vozes, EPUB, audiobook e vídeo/minissérie. Também faltam testes runtime nativos e revisão independente de segurança.
+- Sem merge, deploy, migrações de produção, pagamentos ou sandbox.
