@@ -564,3 +564,14 @@ A declaração final exige evidência de todos os pontos:
 - O serviço de preview ainda produzia WAV silencioso quando o motor eSpeak estava ausente, enquanto a API devolvia `ok: true`; isto podia induzir a equipa editorial em erro.
 - Corrigido: ausência/falha do motor TTS local agora levanta erro explícito, não cria ficheiro silencioso nem reporta sucesso. Fallback remoto indisponível também não deve gerar um preview falso.
 - Adicionados testes negativos para engine ausente e preview que não é criado. CI será usada para validar no SHA final.
+
+
+### 29 nov 2026 — revalidação CI e revisão de media frontend
+
+- Studio PR #98, head SHA `fe8b7c30bba6a5f2778e5c56e6f5e1ca408b0ec2`: `Studio CI` run 46204095356 concluído com sucesso nos 3 jobs (`frontend-build`, `tauri-windows-check`, `backend-validate`). `Story Production Cloud Validation` run 46204095311 e `Distribution Hub V6 Smoke` run 46204095312 também concluídos com sucesso. Todos confirmados no SHA exato.
+- Website PR #56, head SHA `01a4bddf15ad196084bfb1886c2df9f3bb0f5ba3`: `Website CI` run 46113303515 e `Repository Visibility Only` run 46113303531 verdes. A validação PostgreSQL efémera, Prisma migration deploy/status/diff, roles/RLS/grants, typecheck, unit/integration tests e build concluíram.
+- Website PR #47, SHA `5dbea06fce0675418b6cdc7ab20bba0afbb73114`: CI e visibility checks continuam verdes; permanece base da cadeia de pagamentos e Draft.
+- Revisão frontend Studio confirma downloads e previews de outputs locais via endpoint project-media com Bearer; voice previews e updater usam endpoints privados dedicados. O endpoint project-media limita os paths aos campos explicitamente referenciados no JSON do projeto, canonicaliza paths e aplica allowlist.
+- Follow-up de privacidade/segurança identificado: OutputsPanel ainda permite abrir diretamente URLs HTTP(S) externas guardadas nos outputs e carregar imagens remotas sem referrer-policy explícita. Avaliar origem legítima desses links e restringir/mediar por política antes da certificação visual; não usar URLs externas como substituto de media privada autenticada.
+- CI verde não substitui runtime nativo Android/iOS, testes visuais de todos os media flows, revisão independente das rotas, nem produção editorial real. Cloud validation continua sintética; nenhuma aprovação editorial humana ou temporada real demonstrada.
+- Restrições mantidas: PRs Draft, sem merge/deploy, produção, migrações, pagamentos ou sandbox.
