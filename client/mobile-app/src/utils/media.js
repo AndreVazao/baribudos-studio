@@ -20,8 +20,7 @@ export function safeExternalMediaUrl(input) {
     host.endsWith(".local") ||
     host.endsWith(".internal") ||
     host === "0.0.0.0" ||
-    host === "::" ||
-    host === "::1" ||
+    host.includes(":") ||
     /^127\./.test(host) ||
     /^10\./.test(host) ||
     /^192\.168\./.test(host) ||
