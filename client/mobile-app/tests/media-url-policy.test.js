@@ -16,6 +16,8 @@ test("rejects insecure, malformed, credentialed and local URLs", () => {
     "data:image/png;base64,abc",
     "https://user:password@example.com/file",
     "https://localhost/file",
+    "https://localhost./file",
+    "https://127.0.0.1./file",
     "https://dev.local/file",
     "https://127.0.0.1/file",
     "https://10.1.2.3/file",
