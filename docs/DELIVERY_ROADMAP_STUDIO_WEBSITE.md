@@ -578,7 +578,7 @@ A declaração final exige evidência de todos os pontos:
 
 ### 29 nov 2026 — PR #100 concluída pela CI e follow-up de política de media
 
-- Studio PR #100 (security/studio-remote-media-policy-2026-11-29), head SHA 6915114cde29f0e12e6c6a745ca3df47b8336712: Studio CI run 46282375024 terminou com sucesso nos três jobs: backend-validate, frontend-build e tauri-windows-check.
+- Studio PR #100 (security/studio-remote-media-policy-2026-11-29), head SHA 6915114cde29f0e12b4ed6fb1854fcb1037bbecd: Studio CI run 46282375024 terminou com sucesso nos três jobs: backend-validate, frontend-build e tauri-windows-check.
 - O frontend executou npm run test:media e passou os testes de política URL; build Vite e artefacto frontend foram produzidos. O build Tauri Windows e validação backend também passaram no mesmo run.
 - A política permite apenas HTTPS externo sem credenciais, rejeita hosts locais, IPv4 privados/reservados, IPv6, esquemas não HTTP(S), e normaliza trailing-dot em hostnames antes de verificar. OutputsPanel aplica esta validação a previews e links externos; media não aprovada segue pelo endpoint autenticado de media do projeto e falha fechada se não existir autorização.
 - PR #100 continua Draft e empilhada sobre PR #98; não foi integrada. O teste client-side reduz navegação/embedding acidental, mas não é uma fronteira de segurança server-side nem substitui CSP, allowlist de domínios de negócio ou validação de origem de media no backend. URLs externas permitidas ainda requerem decisão editorial/produto sobre domínios autorizados.
