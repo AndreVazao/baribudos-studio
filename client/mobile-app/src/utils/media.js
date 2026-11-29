@@ -13,7 +13,7 @@ export function safeExternalMediaUrl(input) {
     return ""
   }
 
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\\.$/, "")
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "")
   if (
     host === "localhost" ||
     host.endsWith(".localhost") ||
