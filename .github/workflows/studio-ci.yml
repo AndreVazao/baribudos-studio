@@ -76,7 +76,7 @@ jobs:
           pip install -r ../../requirements.txt
 
       - name: Test asset registry atomic writes and Windows process lock
-        working-directory: ../../
+        working-directory: ${{ github.workspace }}
         run: python tests/test_asset_registry_atomic.py -v
 
       - name: Check Tauri desktop and OS credential vault
