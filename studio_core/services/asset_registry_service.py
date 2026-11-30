@@ -23,14 +23,18 @@ def _registry_lock():
     with LOCK_PATH.open("a+b") as lock_file:
         try:
             import fcntl  # POSIX
+        except ImportError:  # Windows
+            fcntl = None
+
+        if fcntl is not None:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
             try:
                 yield
             finally:
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
-        except ImportError:  # Windows fallback
+        else:
             import msvcrt
-            lock_file.seek(0)
+            lock_file.seek(0, os.SEEK_END)
             if lock_file.tell() == 0:
                 lock_file.write(b"0")
                 lock_file.flush()
@@ -100,6 +104,17 @@ def _save_registry(data: List[Dict[str, Any]]) -> None:
             temp_file.flush()
             os.fsync(temp_file.fileno())
         os.replace(temp_path, REGISTRY_PATH)
+        # Persist the directory entry where supported; atomic replace alone
+        # guarantees visibility, while directory fsync improves crash durability.
+        try:
+            directory_fd = os.open(str(REGISTRY_PATH.parent), os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except (OSError, AttributeError):
+            # Some platforms/filesystems do not support directory fsync.
+            pass
     finally:
         if os.path.exists(temp_path):
             os.unlink(temp_path)
