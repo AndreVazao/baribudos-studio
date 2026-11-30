@@ -679,3 +679,10 @@ A declaração final exige evidência de todos os pontos:
 - PR #101 head corrigido `91b742b6263f2b16d87db2b89d345f200e2635fd`: service + tests restaurados depois da omissão no merge tree; frontend e backend success, Windows/Tauri ainda in progress.
 - Website #56: recovery webhook Stripe e teste corrigido após assertion excessivamente específica. CI rerun no SHA `218ea6f964d5b5031f1dff562015805954d38f6b` in_progress; a falha anterior foi exclusivamente assertion textual (93/94 tests pass), corrigida para validar o predicate multiline.
 - PRs continuam Draft; não merge, deploy, sandbox, pagamentos nem migrations de produção.
+
+
+### Última correção da CI #101 — 30/11/2026
+- O commit corretivo anterior restaurou os ficheiros service/test, mas a tree merge retirou o step dedicado Windows. Job confirmou que o step não estava no workflow. Restaurado novamente no head `3e72a2e1c0d037cc5d8e3fc6d5dc4649a152a157`.
+- CI do #101 foi reiniciada e está queued. Confirmar explicitamente que o job Windows executa o step `Test asset registry atomic writes and Windows process lock`, depois aguardar Tauri check.
+- #100 CI verde: backend/frontend/Tauri Windows concluídos success no head reconciliado.
+- Website #56 CI ainda in_progress após corrigir assertion do webhook recovery; aguardamos novo resultado.
