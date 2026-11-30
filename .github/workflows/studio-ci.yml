@@ -33,6 +33,9 @@ jobs:
       - name: Test frontend bearer session contract
         run: npm run test:auth
 
+      - name: Test external media URL policy
+        run: npm run test:media
+
       - name: Build frontend
         run: npm run build
 

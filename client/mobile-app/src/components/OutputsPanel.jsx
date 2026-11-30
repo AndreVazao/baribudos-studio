@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { fetchProjectMediaBlob } from "../api.js"
+import { safeExternalMediaUrl } from "../utils/media.js"
 
 function Card({ title, children }) {
   return (
@@ -38,8 +39,9 @@ function FileLink({ label, path, projectId }) {
   if (!path) return null
 
   async function handleOpen() {
-    if (/^https?:\/\//i.test(String(path))) {
-      window.open(path, "_blank", "noopener,noreferrer")
+    const externalUrl = safeExternalMediaUrl(path)
+    if (externalUrl) {
+      window.open(externalUrl, "_blank", "noopener,noreferrer")
       return
     }
     setBusy(true)
@@ -75,8 +77,9 @@ function ImagePreview({ label, path, projectId }) {
     async function load() {
       if (!path) return
       try {
-        if (/^https?:\/\//i.test(String(path))) {
-          if (active) setSrc(path)
+        const externalUrl = safeExternalMediaUrl(path)
+        if (externalUrl) {
+          if (active) setSrc(externalUrl)
           return
         }
         const blob = await fetchProjectMediaBlob(projectId, path)
@@ -105,6 +108,7 @@ function ImagePreview({ label, path, projectId }) {
         <img
           src={src}
           alt={label}
+          referrerPolicy="no-referrer"
           style={{
             maxWidth: "100%",
             borderRadius: 12,
