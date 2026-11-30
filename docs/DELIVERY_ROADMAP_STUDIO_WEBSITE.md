@@ -643,3 +643,9 @@ A declaração final exige evidência de todos os pontos:
 - PR #101: Linux backend-validate/frontend-build/produção narrativa smoke/Distribution Hub passaram nos SHAs anteriores. Windows runtime test falhou duas vezes por problemas no comando de execução (unittest discovery e working-directory relativo), não por lock; correções aplicadas e CI no head `28e1f88dde1789901517a630c3a7d72d9b47f8a0` está em progresso. Não afirmar validação Windows.
 - Website PR #56 recebe correção de checkout Stripe: idempotency key baseada no checkout; expira sessão Stripe se a referência local falhar; se expiração não puder ser confirmada, mantém checkout PENDING e grava providerRef para permitir webhook/reconciliação. Teste estático adicionado. CI no SHA `ae02e09b1d09c41f09465934de712eee0921f7a6` está queued/in_progress.
 - Todos os PRs mantêm Draft; sem merge, sandbox, produção, pagamentos ou migrations.
+
+
+### Checks concluídos — 30/11/2026, 16:47 UTC
+- Studio PR #100 CI verde no head reconciliado: frontend-build (incl. bearer + 18 casos media policy), backend-validate e tauri-windows-check. Base/head compare está ahead 15/behind 0; PR mergeable=true, Draft.
+- Website PR #56 CI verde no SHA `ae02e09b1d09c41f09465934de712eee0921f7a6`: visibility, validate (migration ledger/schema, Supabase grants/RLS, typecheck, unit, PostgreSQL integration, build), Vercel Preview Comments. Draft.
+- Studio PR #101: Linux frontend e backend success, bundle smoke success. Windows check continua em progresso no head reconciliado, antes de executar o teste lock Windows; duas falhas anteriores foram de localização do comando, já corrigidas. Aguardar resultado Windows.
