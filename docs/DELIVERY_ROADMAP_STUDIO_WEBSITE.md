@@ -664,3 +664,11 @@ A declaração final exige evidência de todos os pontos:
 - PR #101 novo head `82ad59a35cb1d090a70a6b0e173cb5ed4c59c99c`; compare com #98: ahead 11, behind 0. Workflow de lock tests Windows preserva as novas etapas de CI base. CI recomeçou, ainda in_progress.
 - Website PR #56 head `ae02e09b1d09c41f09465934de712eee0921f7a6`: visibility, validation e preview checks anteriormente success. Stripe orphan session idempotency/expiry/recovery hardening coberto por CI.
 - PRs permanecem Draft. Não houve merge, deploy, migrações de produção, Sandbox payments ou alterações de produção.
+
+
+### Auditoria de recuperação de pagamentos e falha de reconciliação — 30/11/2026
+- Website #56: detetado cenário de sessão Stripe criada no provider mas providerRef local ausente quando a gravação falha e expiração não pode ser confirmada. Checkout permanece PENDING e referência é tentada.
+- Novo recovery no webhook Stripe: evento com assinatura validada e metadata checkoutId pode ligar providerRef atomicamente apenas a checkout Stripe PENDING, providerRef=null e valor/moeda exatos; faz refetch e valida referência antes fulfillment. Teste estático de guard adicionado. CI ainda in_progress no head `71e3e34cca08916e03e43387c22cf6cc7db2bac7`.
+- PR #101 branch reconciliação omitiu inicialmente o asset registry service/test file ao construir a merge tree; CI Windows confirmou erro file-not-found (não falha do lock). Restaurados os dois ficheiros num commit corretivo `91b742b6263f2b16d87db2b89d345f200e2635fd`; CI rerun.
+- PR #100 CI: frontend e backend success; Windows/Tauri ainda in_progress no head `b961075fe09aa48c6fbdddad1b95540e2fadc551`.
+- PR #101 CI no head corrigido: queued/in_progress. Não considerar completa até Windows tests e Tauri check pass.
