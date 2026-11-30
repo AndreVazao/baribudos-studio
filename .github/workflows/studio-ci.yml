@@ -65,6 +65,20 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Setup Python for asset registry lock tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install backend dependencies for lock tests
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r ../../requirements.txt
+
+      - name: Test asset registry atomic writes and Windows process lock
+        working-directory: ../../
+        run: python tests/test_asset_registry_atomic.py -v
+
       - name: Check Tauri desktop and OS credential vault
         run: cargo check --manifest-path src-tauri/Cargo.toml
 

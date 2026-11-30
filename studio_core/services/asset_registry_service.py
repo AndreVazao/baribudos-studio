@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import uuid
+from functools import wraps
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -9,6 +13,46 @@ from studio_core.core.config import resolve_storage_path
 
 
 REGISTRY_PATH = resolve_storage_path("editorial/assets_registry.json")
+LOCK_PATH = REGISTRY_PATH.with_suffix(REGISTRY_PATH.suffix + ".lock")
+
+
+@contextmanager
+def _registry_lock():
+    """Cross-process exclusive lock for registry read-modify-write operations."""
+    LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with LOCK_PATH.open("a+b") as lock_file:
+        try:
+            import fcntl  # POSIX
+        except ImportError:  # Windows
+            fcntl = None
+
+        if fcntl is not None:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        else:
+            import msvcrt
+            lock_file.seek(0, os.SEEK_END)
+            if lock_file.tell() == 0:
+                lock_file.write(b"0")
+                lock_file.flush()
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _locked_mutation(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        with _registry_lock():
+            return func(*args, **kwargs)
+    return wrapper
 
 VALID_STATUSES = {"draft", "approved", "published", "archived"}
 
@@ -52,10 +96,28 @@ def _load_registry() -> List[Dict[str, Any]]:
 
 def _save_registry(data: List[Dict[str, Any]]) -> None:
     REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    REGISTRY_PATH.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    serialized = json.dumps(data, indent=2, ensure_ascii=False)
+    fd, temp_path = tempfile.mkstemp(prefix=REGISTRY_PATH.name + ".", suffix=".tmp", dir=str(REGISTRY_PATH.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as temp_file:
+            temp_file.write(serialized)
+            temp_file.flush()
+            os.fsync(temp_file.fileno())
+        os.replace(temp_path, REGISTRY_PATH)
+        # Persist the directory entry where supported; atomic replace alone
+        # guarantees visibility, while directory fsync improves crash durability.
+        try:
+            directory_fd = os.open(str(REGISTRY_PATH.parent), os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except (OSError, AttributeError):
+            # Some platforms/filesystems do not support directory fsync.
+            pass
+    finally:
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
 
 
 def _match_filters(asset: Dict[str, Any], filters: Dict[str, Any]) -> bool:
@@ -151,6 +213,7 @@ def _unset_primary_for_group(
             item["updated_at"] = _now_iso()
 
 
+@_locked_mutation
 def register_asset(payload: Dict[str, Any]) -> Dict[str, Any]:
     registry = _load_registry()
 
@@ -175,6 +238,7 @@ def register_asset(payload: Dict[str, Any]) -> Dict[str, Any]:
     return asset
 
 
+@_locked_mutation
 def update_asset(asset_id: str, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     registry = _load_registry()
     updated_asset: Optional[Dict[str, Any]] = None
@@ -213,6 +277,7 @@ def update_asset(asset_id: str, payload: Dict[str, Any]) -> Optional[Dict[str, A
     return updated_asset
 
 
+@_locked_mutation
 def publish_asset(asset_id: str) -> Optional[Dict[str, Any]]:
     registry = _load_registry()
     published_asset: Optional[Dict[str, Any]] = None
@@ -237,6 +302,7 @@ def publish_asset(asset_id: str) -> Optional[Dict[str, Any]]:
     return published_asset
 
 
+@_locked_mutation
 def archive_asset(asset_id: str) -> Optional[Dict[str, Any]]:
     registry = _load_registry()
 
@@ -252,6 +318,7 @@ def archive_asset(asset_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+@_locked_mutation
 def rollback_asset(asset_id: str) -> Optional[Dict[str, Any]]:
     registry = _load_registry()
     target = next((item for item in registry if item.get("asset_id") == asset_id), None)
