@@ -672,3 +672,10 @@ A declaração final exige evidência de todos os pontos:
 - PR #101 branch reconciliação omitiu inicialmente o asset registry service/test file ao construir a merge tree; CI Windows confirmou erro file-not-found (não falha do lock). Restaurados os dois ficheiros num commit corretivo `91b742b6263f2b16d87db2b89d345f200e2635fd`; CI rerun.
 - PR #100 CI: frontend e backend success; Windows/Tauri ainda in_progress no head `b961075fe09aa48c6fbdddad1b95540e2fadc551`.
 - PR #101 CI no head corrigido: queued/in_progress. Não considerar completa até Windows tests e Tauri check pass.
+
+
+### Validação final deste ciclo — 30/11/2026
+- PR #100 reconciliada no head `b961075fe09aa48c6fbdddad1b95540e2fadc551`: backend, frontend/media tests e Tauri Windows todos success. Compare com PR #98 head `49db9c7f927c97eba6188a275c29da743aec53b8`: ahead 16 / behind 0.
+- PR #101 head corrigido `91b742b6263f2b16d87db2b89d345f200e2635fd`: service + tests restaurados depois da omissão no merge tree; frontend e backend success, Windows/Tauri ainda in progress.
+- Website #56: recovery webhook Stripe e teste corrigido após assertion excessivamente específica. CI rerun no SHA `218ea6f964d5b5031f1dff562015805954d38f6b` in_progress; a falha anterior foi exclusivamente assertion textual (93/94 tests pass), corrigida para validar o predicate multiline.
+- PRs continuam Draft; não merge, deploy, sandbox, pagamentos nem migrations de produção.
