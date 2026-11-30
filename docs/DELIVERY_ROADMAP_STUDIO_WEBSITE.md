@@ -606,3 +606,25 @@ A declaração final exige evidência de todos os pontos:
 - CI no commit 6e9690b está em execução; check-runs observados in_progress. Não declarar verde até conclusão.
 - Limitação/pendência: adicionar testes concorrentes multi-process e testes de falha/recuperação da escrita atómica; validar comportamento Windows lock e integração runtime. Draft não pode ser removida até estes gates.
 - Nenhuma merge/deploy/produção/migration/payment/sandbox executada.
+
+
+## Atualização de execução — 30/11/2026, 16:40 UTC
+
+### Studio PR #101 — asset registry
+- Head atual: `2731ce6b3a6a2a3628c6621f27c39e73b080c23` (branch `fix/studio-asset-registry-atomic-lock-2026-11-30`).
+- Corrigida a estrutura do fallback Windows: captura de `ImportError` fica fora do bloco que contém o `yield`, para impedir uma segunda execução da mutação em caso de ImportError interno.
+- Escrita atómica mantém tempfile no mesmo diretório, flush/fsync e replace; acrescenta fsync do diretório best-effort.
+- Novos testes unittest: replace falhado preserva conteúdo antigo e remove temporário; replacements verificam JSON íntegro; 8 processos independentes exercitam register, IDs únicos e versões consecutivas.
+- CI Windows passa a executar o teste de registry dedicado para cobrir o lock msvcrt.
+- CI deste SHA: runs iniciados, ainda pendentes no momento desta atualização. Não considerar validado até conclusão.
+
+### Dependências
+- PR #100 CI concluída com sucesso no head `6915114cde29f0e12b4ed6fb1854fcb1037bbecd`, mas base/head divergidos e branch não reconciliada com a versão mais recente da PR #98. Continua Draft.
+- PR #98 roadmap commit `c4a2dc40e7aab7923fbe5779dea99b0a54c54d0d`: Distribution Hub, Story Production Cloud Validation e Studio CI concluíram com sucesso.
+- Website PR #56: Website CI e Repository Visibility Only concluíram com sucesso no SHA `01a4bddf15ad196084bfb1886c2df9f3bb0f5ba3`; PR #47 também tem checks verdes no SHA previamente validado.
+
+### Gates ainda ativos
+- PRs continuam Draft; sem merges, deploys, migrações ou operações de produção.
+- #101 precisa CI completa e validação runtime Windows do lock; os testes de concorrência devem provar sem perdas de updates.
+- #100 precisa reconciliação de branch e reexecução de CI no head reconciliado.
+- Produção editorial real permanece bloqueada; smoke tests não são histórias aprovadas nem outputs editoriais reais.
