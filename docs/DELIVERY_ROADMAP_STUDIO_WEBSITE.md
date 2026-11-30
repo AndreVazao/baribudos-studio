@@ -649,3 +649,9 @@ A declaração final exige evidência de todos os pontos:
 - Studio PR #100 CI verde no head reconciliado: frontend-build (incl. bearer + 18 casos media policy), backend-validate e tauri-windows-check. Base/head compare está ahead 15/behind 0; PR mergeable=true, Draft.
 - Website PR #56 CI verde no SHA `ae02e09b1d09c41f09465934de712eee0921f7a6`: visibility, validate (migration ledger/schema, Supabase grants/RLS, typecheck, unit, PostgreSQL integration, build), Vercel Preview Comments. Draft.
 - Studio PR #101: Linux frontend e backend success, bundle smoke success. Windows check continua em progresso no head reconciliado, antes de executar o teste lock Windows; duas falhas anteriores foram de localização do comando, já corrigidas. Aguardar resultado Windows.
+
+
+### Asset Registry Windows runtime — 30/11/2026, 16:49 UTC
+- PR #101 head `ecd5ff9c0ca1db0f135527df1678706430d9dccc`: backend-validate e frontend-build success; bundle and Distribution Hub smoke success.
+- Windows job passou o step `Test asset registry atomic writes and Windows process lock` (3 testes: replace fail recovery, atomic JSON replacement, 8 processos concorrentes) após corrigir PYTHONPATH. Tauri Windows cargo check ainda está in_progress; não declarar CI completa.
+- PR #101 branch está reconciliada com base atual: compare e5... -> ecd... ahead 10, behind 0; PR mergeable=true, Draft.
