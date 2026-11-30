@@ -62,6 +62,17 @@ jobs:
       - name: Build frontend for Tauri
         run: npm run build
 
+      - name: Setup Python for asset registry lock tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Test asset registry atomic writes and Windows process lock
+        working-directory: ${{ github.workspace }}
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python tests/test_asset_registry_atomic.py -v
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
