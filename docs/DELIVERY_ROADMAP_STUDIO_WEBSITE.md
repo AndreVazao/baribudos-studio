@@ -597,3 +597,12 @@ A declaração final exige evidência de todos os pontos:
 - Follow-up de integridade: `asset_registry_service.py` lê o JSON registry, altera listas e grava o ficheiro inteiro sem lock nem escrita atómica. Chamadas concorrentes (register/update/publish/archive/rollback) podem intercalar e perder alterações ou deixar JSON truncado em crash. Não é exposição direta de segurança, mas risco de integridade/editorial. Abrir follow-up de serialização (lock interprocess + temp-file/atomic replace, testes concorrentes/crash) antes de carga multi-worker.
 - Confirmado: todas as quatro PRs continuam abertas e Draft; nenhum merge, deploy, migration, pagamento ou sandbox foi executado.
 - Gates de produto continuam bloqueados: produção narrativa real/editorial, testes manuais/visuais de media e runtime nativo, revisão independente e reconciliação/rollout de pagamentos.
+
+
+### 30 nov 2026 — Asset Registry atomicity follow-up PR #101
+
+- Criada PR #101 Draft: https://github.com/AndreVazao/baribudos-studio/pull/101, branch `fix/studio-asset-registry-atomic-lock-2026-11-30`, empilhada sobre #98.
+- Commit inicial `6e9690b444dc920acd2454827e7513eff482c83a`: introduz lock interprocess (fcntl POSIX e fallback msvcrt Windows) nas mutações register/update/publish/archive/rollback e escrita JSON por temp-file no mesmo diretório, flush/fsync e replace atómico.
+- CI no commit 6e9690b está em execução; check-runs observados in_progress. Não declarar verde até conclusão.
+- Limitação/pendência: adicionar testes concorrentes multi-process e testes de falha/recuperação da escrita atómica; validar comportamento Windows lock e integração runtime. Draft não pode ser removida até estes gates.
+- Nenhuma merge/deploy/produção/migration/payment/sandbox executada.
