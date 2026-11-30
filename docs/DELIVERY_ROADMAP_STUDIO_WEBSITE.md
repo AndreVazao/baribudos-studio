@@ -655,3 +655,12 @@ A declaração final exige evidência de todos os pontos:
 - PR #101 head `ecd5ff9c0ca1db0f135527df1678706430d9dccc`: backend-validate e frontend-build success; bundle and Distribution Hub smoke success.
 - Windows job passou o step `Test asset registry atomic writes and Windows process lock` (3 testes: replace fail recovery, atomic JSON replacement, 8 processos concorrentes) após corrigir PYTHONPATH. Tauri Windows cargo check ainda está in_progress; não declarar CI completa.
 - PR #101 branch está reconciliada com base atual: compare e5... -> ecd... ahead 10, behind 0; PR mergeable=true, Draft.
+
+
+### Reconciliação após avanço da base — 30/11/2026
+- PR #98 head `49db9c7f927c97eba6188a275c29da743aec53b8`: checks anteriores completos e verdes (backend, frontend, Windows/Tauri, production bundle e Distribution Hub smoke).
+- A base avançou quatro commits desde a última reconciliação de #100 e #101. Ambas as branches foram atualizadas por merge commits (sem force-push), com o head atual #98 como primeiro parent.
+- PR #100 novo head `b961075fe09aa48c6fbdddad1b95540e2fadc551`; compare com #98: ahead 16, behind 0. Código de media policy foi reaplicado sobre outputs atuais e workflow/package reconciliados. CI recomeçou, ainda in_progress.
+- PR #101 novo head `82ad59a35cb1d090a70a6b0e173cb5ed4c59c99c`; compare com #98: ahead 11, behind 0. Workflow de lock tests Windows preserva as novas etapas de CI base. CI recomeçou, ainda in_progress.
+- Website PR #56 head `ae02e09b1d09c41f09465934de712eee0921f7a6`: visibility, validation e preview checks anteriormente success. Stripe orphan session idempotency/expiry/recovery hardening coberto por CI.
+- PRs permanecem Draft. Não houve merge, deploy, migrações de produção, Sandbox payments ou alterações de produção.
