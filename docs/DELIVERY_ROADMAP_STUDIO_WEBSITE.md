@@ -636,3 +636,10 @@ A declaração final exige evidência de todos os pontos:
 - Windows CI inicial de #101 falhou apenas no comando de descoberta unittest (diretório tests não é package importável no Windows). Corrigido comando para executar script diretamente; ainda aguarda novo runtime Windows do lock.
 - Linux backend-validate no SHA `2731ce6b3a6a2a3628c6621f27c39e73b080c23` terminou success; os 3 testes asset registry atomic/concurrency constam como `ok` nos logs. SHA mais recente reconciliado precisa repetir CI.
 - PR #100/#101 continuam Draft e sem merge para main; reconciliação foi feita apenas nas branches dependentes, sem force-push.
+
+
+### Estado de validação atualizado — 30/11/2026, 16:46 UTC
+- PR #100 reconciliada e CI verde no merge commit `21f4cb35dd8b08566bdbb8d643f2ed56a536c8cf`: frontend build + testes bearer/media, backend, Tauri Windows. Compare base e head está `ahead`, `behind=0`; mergeability confirmada true, mas mantém Draft.
+- PR #101: Linux backend-validate/frontend-build/produção narrativa smoke/Distribution Hub passaram nos SHAs anteriores. Windows runtime test falhou duas vezes por problemas no comando de execução (unittest discovery e working-directory relativo), não por lock; correções aplicadas e CI no head `28e1f88dde1789901517a630c3a7d72d9b47f8a0` está em progresso. Não afirmar validação Windows.
+- Website PR #56 recebe correção de checkout Stripe: idempotency key baseada no checkout; expira sessão Stripe se a referência local falhar; se expiração não puder ser confirmada, mantém checkout PENDING e grava providerRef para permitir webhook/reconciliação. Teste estático adicionado. CI no SHA `ae02e09b1d09c41f09465934de712eee0921f7a6` está queued/in_progress.
+- Todos os PRs mantêm Draft; sem merge, sandbox, produção, pagamentos ou migrations.
