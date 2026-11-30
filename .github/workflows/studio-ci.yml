@@ -77,7 +77,7 @@ jobs:
 
       - name: Test asset registry atomic writes and Windows process lock
         working-directory: ../../
-        run: python -m unittest discover -s tests -p "test_asset_registry_atomic.py" -v
+        run: python tests/test_asset_registry_atomic.py -v
 
       - name: Check Tauri desktop and OS credential vault
         run: cargo check --manifest-path src-tauri/Cargo.toml
