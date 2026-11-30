@@ -628,3 +628,11 @@ A declaração final exige evidência de todos os pontos:
 - #101 precisa CI completa e validação runtime Windows do lock; os testes de concorrência devem provar sem perdas de updates.
 - #100 precisa reconciliação de branch e reexecução de CI no head reconciliado.
 - Produção editorial real permanece bloqueada; smoke tests não são histórias aprovadas nem outputs editoriais reais.
+
+
+### Reconciliation de branches — 30/11/2026, 16:43 UTC
+- PR #100 reconciliada com a base atual da PR #98 (merge commit `21f4cb35dd8b08566bdbb8d643f2ed56a536c8cf`). Compare base/head confirma `ahead`, `behind=0`; CI run 1500 está em progresso.
+- PR #101 reconciliada com a base atual da PR #98 (merge commit `0cb9de3ed8c9c4d7e8bfdfb27edf890b1a776f31`). Compare confirma `ahead`, `behind=0`; CI nova está queued/in_progress.
+- Windows CI inicial de #101 falhou apenas no comando de descoberta unittest (diretório tests não é package importável no Windows). Corrigido comando para executar script diretamente; ainda aguarda novo runtime Windows do lock.
+- Linux backend-validate no SHA `2731ce6b3a6a2a3628c6621f27c39e73b080c23` terminou success; os 3 testes asset registry atomic/concurrency constam como `ok` nos logs. SHA mais recente reconciliado precisa repetir CI.
+- PR #100/#101 continuam Draft e sem merge para main; reconciliação foi feita apenas nas branches dependentes, sem force-push.
