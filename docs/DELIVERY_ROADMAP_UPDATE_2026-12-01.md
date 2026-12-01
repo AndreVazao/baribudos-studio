@@ -5,12 +5,12 @@ Este registo suplementar atualiza o plano mestre sem substituir o roadmap origin
 ## Validação de CI e branches
 
 ### Studio PR #101 — asset registry atómico e concorrente
-- Branch: `fix/studio-asset-registry-atomic-lock-2026-11-30`
+- Branch: `fix/studio-asset-registry-lock-2026-11-30`
 - Head: `3e72a2e1c0d037cc5d8e3fc6d5dc4649a152a157`
 - Run `46476287324`: frontend build success; backend validation success; Tauri Windows success.
 - Windows executou explicitamente o step `Test asset registry atomic writes and Windows process lock`, sucesso.
 - O backend test step e a pipeline de validação FFmpeg terminaram success; Distribution Hub V6 smoke run `46476287160` success; production story validation run `46476287177` success.
-- Artifact `baribudos-story-production-validation` foi gerado e está disponível, mas não equivale a uma história editorial real aprovada. A validação sintética anterior continua a reportar fixture_rows=5, canonical stories distintas=false, approvals=0, guide/compilation não gerados, miniseries_count=0 e season_created=false.
+- Artifact `baribudos-story-production-validation` foi gerado e está disponível, mas não equivale a uma história editorial real aprovada. Validação sintética: fixture_rows=5, canonical stories distintas=false, approvals=0, guide/compilation não gerados, miniseries_count=0 e season_created=false.
 - Draft; sem merge.
 
 ### Studio PR #100 — política de media externa
@@ -19,10 +19,10 @@ Este registo suplementar atualiza o plano mestre sem substituir o roadmap origin
 - Dependência da PR #98, sem merge.
 
 ### Website PR #56 — captura PayPal/Stripe e recuperação
-- Head `218ea6f964d5b5031f1dff562015805954d38f6b`.
-- Website CI run `46476173406` concluída success, incluindo migration ledger/schema, PostgreSQL isolado, grants/RLS, typecheck, unit, integração e build.
-- Repository Visibility Only success; Vercel Preview Comments success.
-- O teste de recuperação Stripe existente é estático (assertions ao texto do handler). Não é evidência suficiente de comportamento real da recuperação webhook. Próxima tarefa: teste de comportamento com mocks controlados/integração, cobrindo binding condicional, race, reference conflict e fulfillment idempotente.
+- Head atual `2a619256026a0d693244751c6daac7cce5599b34`.
+- Run anterior `46476173406` verde em migrations/schema, PostgreSQL, grants/RLS, typecheck, unit, integração e build no SHA anterior `218ea6f964d5b5031f1dff562015805954d38f6b`.
+- O teste estático de recovery Stripe foi substituído por helper isolado e testes comportamentais com mocks: binding apenas quando checkout pending/providerRef null/valor/moeda certos, mismatches sem mutação, estados FAILED/PAID e provider errado, metadata/mode inválidos, corrida/referência concorrente e idempotência. O handler delega recovery para o helper.
+- CI no head novo `2a619256026a0d693244751c6daac7cce5599b34` está queued/in progress. Não declarar verde até conclusão. Preview Comments success.
 - Draft; sem merge, Sandbox, pagamentos ou alterações em produção.
 
 ### PR #98 — storage privado
@@ -35,8 +35,7 @@ Este registo suplementar atualiza o plano mestre sem substituir o roadmap origin
 - Baseline/migrations/RLS e payments permanecem gates de aprovação/rollout; sem alterações em produção.
 
 ## Próximas ações
-
-1. Criar teste de comportamento para recovery webhook Stripe na PR #56 (sem chamadas provider reais), garantindo: assinatura validada; metadata e checkout correspondem; só checkout Stripe PENDING e providerRef null recupera; amount/currency mismatch não associa; corrida/associação concorrente rejeita; checkout FAILED/PAID não recupera; fulfillment é idempotente.
+1. Aguardar e rever CI no head novo de #56; corrigir qualquer falha de typecheck, testes, integração ou build.
 2. Continuar auditoria das rotas Studio e media, comparar manifesto de rotas com autorização efetiva e rever DTOs/ownership.
 3. Executar avaliação visual/funcional dos Outputs media e runtime nativo; CI não substitui verificação manual.
 4. Retomar produção narrativa real apenas após autenticação/RBAC, fornecedores configurados, aprovação editorial humana e artefactos reais verificáveis.
