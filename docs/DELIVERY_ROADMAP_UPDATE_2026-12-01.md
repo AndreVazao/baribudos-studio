@@ -5,12 +5,12 @@ Este registo suplementar atualiza o plano mestre sem substituir o roadmap origin
 ## Validação de CI e branches
 
 ### Studio PR #101 — asset registry atómico e concorrente
-- Branch: `fix/studio-asset-registry-lock-2026-11-30`
+- Branch: `fix/studio-asset-registry-atomic-lock-2026-11-30`
 - Head: `3e72a2e1c0d037cc5d8e3fc6d5dc4649a152a157`
 - Run `46476287324`: frontend build success; backend validation success; Tauri Windows success.
 - Windows executou explicitamente o step `Test asset registry atomic writes and Windows process lock`, sucesso.
 - O backend test step e a pipeline de validação FFmpeg terminaram success; Distribution Hub V6 smoke run `46476287160` success; production story validation run `46476287177` success.
-- Artifact `baribudos-story-production-validation` foi gerado e está disponível, mas não equivale a uma história editorial real aprovada. Validação sintética: fixture_rows=5, canonical stories distintas=false, approvals=0, guide/compilation não gerados, miniseries_count=0 e season_created=false.
+- Artifact `baribudos-story-production-validation` foi gerado, mas não equivale a uma história editorial real aprovada. Validação sintética: fixture_rows=5, canonical stories distintas=false, approvals=0, guide/compilation não gerados, miniseries_count=0 e season_created=false.
 - Draft; sem merge.
 
 ### Studio PR #100 — política de media externa
@@ -19,10 +19,11 @@ Este registo suplementar atualiza o plano mestre sem substituir o roadmap origin
 - Dependência da PR #98, sem merge.
 
 ### Website PR #56 — captura PayPal/Stripe e recuperação
-- Head atual `2a619256026a0d693244751c6daac7cce5599b34`.
+- Head atual `33d2a950ea431fea954a05d2bd7daeb19e80a362`.
 - Run anterior `46476173406` verde em migrations/schema, PostgreSQL, grants/RLS, typecheck, unit, integração e build no SHA anterior `218ea6f964d5b5031f1dff562015805954d38f6b`.
-- O teste estático de recovery Stripe foi substituído por helper isolado e testes comportamentais com mocks: binding apenas quando checkout pending/providerRef null/valor/moeda certos, mismatches sem mutação, estados FAILED/PAID e provider errado, metadata/mode inválidos, corrida/referência concorrente e idempotência. O handler delega recovery para o helper.
-- CI no head novo `2a619256026a0d693244751c6daac7cce5599b34` está queued/in progress. Não declarar verde até conclusão. Preview Comments success.
+- Recovery Stripe refatorado para helper testável e testes comportamentais mockados.
+- A primeira CI da mudança falhou no TypeScript: tipo do helper não preservava o checkout com `items` e nullable flow. Corrigimos declaration para ser generic, preservando o tipo inferido do Prisma checkout.
+- Head novo `33d2a950ea431fea954a05d2bd7daeb19e80a362`: Vercel Preview Comments success; CI principal ainda não foi observado. Não declarar verde até run completa. (CI anterior no head `2a619256026a0d693244751c6daac7cce5599b34` falhou no typecheck e testes/build foram skipped.)
 - Draft; sem merge, Sandbox, pagamentos ou alterações em produção.
 
 ### PR #98 — storage privado
@@ -35,12 +36,13 @@ Este registo suplementar atualiza o plano mestre sem substituir o roadmap origin
 - Baseline/migrations/RLS e payments permanecem gates de aprovação/rollout; sem alterações em produção.
 
 ## Próximas ações
-1. Aguardar e rever CI no head novo de #56; corrigir qualquer falha de typecheck, testes, integração ou build.
-2. Continuar auditoria das rotas Studio e media, comparar manifesto de rotas com autorização efetiva e rever DTOs/ownership.
-3. Executar avaliação visual/funcional dos Outputs media e runtime nativo; CI não substitui verificação manual.
-4. Retomar produção narrativa real apenas após autenticação/RBAC, fornecedores configurados, aprovação editorial humana e artefactos reais verificáveis.
-5. Website: rever webhook event dedup/reconciliation e fluxo guest, catálogo anon, preço server-owned, erros e recuperação; não executar Sandbox nem pagamentos sem autorização.
-6. Manter todas as PRs Draft. Sem merges, deploys, migrações de produção, alterações de secrets, pagamentos ou Sandbox.
+1. Confirmar CI no head atual #56; se não desencadeou, descobrir trigger e solicitar run por commit novo no branch.
+2. Corrigir qualquer falha typecheck/tests/build, validar recovery comportamental e adicionar integração de fulfillment/idempotência.
+3. Continuar auditoria das rotas Studio e media, comparar manifesto de rotas com autorização efetiva e rever DTOs/ownership.
+4. Executar avaliação visual/funcional dos Outputs media e runtime nativo; CI não substitui verificação manual.
+5. Retomar produção narrativa real apenas após autenticação/RBAC, fornecedores configurados, aprovação editorial humana e artefactos reais verificáveis.
+6. Website: rever webhook event dedup/reconciliation e fluxo guest, catálogo anon, preço server-owned, erros e recuperação; não executar Sandbox nem pagamentos sem autorização.
+7. Manter todas as PRs Draft. Sem merges, deploys, migrações de produção, alterações de secrets, pagamentos ou Sandbox.
 
 ## Estados semânticos
 CI verde significa apenas os checks executados no SHA. Não significa produto pronto, validação editorial, revisão independente ou autorização operacional.
