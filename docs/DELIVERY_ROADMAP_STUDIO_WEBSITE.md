@@ -402,3 +402,287 @@ A declaração final exige evidência de todos os pontos:
 - O token só é restaurado após ligação à API e é validado por `/users/me`; o perfil nunca é usado como prova de autenticação.
 - O cliente web não persiste tokens. O armazenamento nativo só é chamado quando a runtime é Capacitor nativa ou Tauri; falhas do cofre bloqueiam a persistência e não provocam fallback para localStorage.
 - Pendente: validação real de compilação/execução Android e Windows, incluindo instalação/sync Capacitor, cargo check/build e ensaio de logout/expiração/reinício em dispositivos. Até essa evidência, a persistência nativa está implementada mas ainda não certificada.
+
+
+### Atualização de execução — 26/11/2026 (contenção da exposição de storage)
+
+- Nova branch `security/studio-private-storage-serving-2026-11-26`, PR #98 em preparação sobre `main`.
+- Removida a montagem estática da raiz privada em `/storage`. O inventário FastAPI e a CI passam agora a falhar se essa rota reaparecer.
+- Criado `GET /api/projects/{project_id}/media?path=...`: exige sessão e ownership do projeto, só aceita ficheiros explicitamente referenciados nos campos de caminho do próprio projeto, rejeita traversal e extensões não permitidas, e devolve `private, no-store` + `nosniff`.
+- Criado `GET /api/public/assets/{asset_id}/file`: só serve registos do asset registry em estado `published`; drafts/arquivados são 404. Manifestos públicos passam a usar este endpoint.
+- Respostas da API de assets deixaram de devolver caminhos `/storage`; URLs de assets não publicados ficam vazias.
+- Outputs do projeto passaram a ser descarregados/visualizados via fetch autenticado com Bearer; URLs `/storage` deixaram de ser convertidas em URLs diretas.
+- CORS deixou de aceitar wildcard com credenciais: origins explícitas configuráveis por `BARIBUDOS_CORS_ORIGINS`, sem cookies, com Authorization/Content-Type e métodos limitados.
+- Testes adicionados para acesso anónimo, ownership, paths não referenciados, traversal, extensões, assets published vs draft e CORS.
+- Pendente: migrar os previews de voz/audio, updater e restantes consumidores de media para endpoints específicos autorizados; validação CI no SHA final. Nenhum ficheiro de produção foi alterado nem movido.
+
+
+#### Media privado — previews de voz e updater
+
+- Voice Preview passa a emitir um identificador UUID opaco e `file_url` em vez de expor `file_path`; o endpoint `GET /api/voice-preview/{preview_id}/file` exige sessão e papel owner/admin/editor/creator e só resolve o ficheiro com nome derivado do UUID.
+- Audio Cast e Voice Cloning carregam o preview como blob autenticado, sem URL direta para storage.
+- Updater deixa de devolver `file_path`/ `storage_url`; valida o basename e a extensão do instalador, devolve `file_url` e serve-o em `GET /api/updater/files/{file_name}`, limitado a owner/admin e a extensões de instalador permitidas.
+- O cliente faz fetch same-origin com Bearer e rejeita destinos externos para impedir fuga do token.
+- Testes acrescentados para preview autenticado, updater admin-only, traversal, media same-origin e rejeição de encaminhamento de Bearer para outro domínio.
+- Continuam por auditar todos os restantes campos/consumidores de media e validar a compatibilidade de assets publicados em todos os ecrãs; CI final ainda pendente.
+
+
+#### Assets privados e aprovação de publicação
+
+- Assets com projecto/IP têm agora `GET /api/assets/{asset_id}/file`, Bearer obrigatório e autorização por ownership do projeto ou acesso de leitura à IP; assets globais ficam owner/admin-only.
+- DTOs de assets incluem `file_url` autenticada e mantêm `url` pública apenas para assets já publicados.
+- Upload e registo forçam estado `draft`, ignorando qualquer tentativa do cliente de definir `published`.
+- Publicação, arquivo e rollback foram limitados a owner/admin. Só o endpoint de publicação explícita pode promover um asset para `published`.
+- Testes cobrem tentativa de self-publish por editor e isolamento do ficheiro privado por projeto.
+
+
+#### Isolamento de amostras de voz
+
+- Upload de amostra associa `owner_user_id` à sessão autenticada.
+- Listagem de editor/creator fica limitada às próprias amostras; owner/admin mantém visão administrativa.
+- Consulta individual e geração de preview verificam a titularidade da amostra; amostras legadas sem owner ficam restritas a owner/admin até reconciliação/consentimento.
+- Audio Cast preview aplica a mesma verificação; respostas públicas de voz deixam de incluir caminhos físicos.
+- Testes cobrem isolamento entre utilizadores e bloqueio de preview de amostra alheia.
+
+
+#### Fecho de superfícies estáticas e DTOs
+
+- O mount `/public` também deixa de seguir symlinks para fora da raiz do projeto; apenas diretório físico dentro de `APP_CONFIG.project_root` pode ser montado.
+- CORS rejeita explicitamente `*` em `BARIBUDOS_CORS_ORIGINS`, além de usar `allow_credentials=False`.
+- DTOs privados de assets removem `storage_path`, `file_path`, `absolute_path` e `source_path`; o manifest sanitiza os mesmos campos recursivamente.
+- Upload de assets não aceita estado de publicação vindo do cliente; a promoção pública continua reservada a owner/admin.
+
+
+#### Ownership transversal da API de assets
+
+- Listagem e consulta de assets filtram/verificam acesso ao projeto e à IP; assets globais são reservados a owner/admin.
+- Upload e registo exigem autorização de edição do projeto e, quando indicado, também da IP. Não basta ter acesso a um projeto para escrever assets numa IP diferente.
+- Downloads privados repetem a verificação de ownership, independentemente da autorização usada na listagem.
+- Testes atualizados para exigir simultaneamente acesso ao projeto e à IP quando o asset está associado a ambos.
+
+
+#### Isolamento do ficheiro de preview de voz
+
+- Cada preview cria sidecar privado com owner_user_id e timestamp; o endpoint de download exige o mesmo utilizador (ou owner/admin) e aplica TTL de 15 minutos.
+- O payload deixou de devolver `speaker_wav` ou caminhos físicos da amostra usada.
+- Audio Cast propaga o principal autenticado para o serviço de preview; a titularidade é verificada antes de sintetizar e antes de descarregar.
+
+
+#### Certificação CI — 26/11/2026, 09:49–09:54 UTC (SHA final desta revisão)
+
+- SHA testado: `c4ec9ae25ad5b872d143faa93d1cfcbcabd609b8`.
+- `Studio CI`: frontend build + contract bearer, backend validate, Windows Tauri credential-vault check — 3 jobs concluídos com sucesso.
+- `Distribution Hub V6 Smoke`: concluído com sucesso.
+- `Story Production Cloud Validation`: integração EPUB + audiobook + minissérie + bundle de cinco histórias concluída com sucesso.
+- As 3 falhas anteriores de testes não aparecem nesta execução do SHA acima; todos os workflows ligados ao commit estão verdes.
+- PR #98 permanece Draft e **não é merge-ready**: falta validação funcional manual/visual de media em todos os ecrãs e runtime nativo, revisão de compatibilidade/legacy voice samples, e auditoria final independente de rotas/ownership. CI verde não equivale a certificação de produto.
+
+
+
+#### Revalidação da branch após atualização documental — 27/11/2026
+
+- SHA final: `37b416d893736ea5fd81411f8ae7bd576c1832e9`.
+- Checks concluídos com sucesso: backend-validate, frontend-build, tauri-windows-check.
+- Workflows adicionais também concluídos com sucesso: Distribution Hub V6 Smoke e EPUB + audiobook + mini-series + five-story bundle.
+- PR #98 continua aberta e Draft. O CI está verde; a validação visual/funcional e a revisão independente de segurança continuam pendentes. Não promover a Ready for review nem integrar apenas com base no CI.
+
+
+## 10. Atualização de execução — 28 de novembro de 2026
+
+### Evidência CI confirmada
+
+- Studio PR #98, commit `f573fef7c2e478f41a98059ab85faf86c3bb494d`: Studio CI, Distribution Hub V6 Smoke e Story Production Cloud Validation concluíram com sucesso. O estado verde é evidência de testes/build, não de produção editorial real.
+- Website PR #56, commit `4c17377c203bc286d21b07392d54c0f4f0fcd1e7`: Website CI e Repository Visibility concluíram com sucesso.
+- Website PR #56 recebeu novas alterações após esse SHA e os pipelines correspondentes ainda estão em execução; não declarar o head atual verde até confirmação.
+
+### Correções adicionais Website PR #56
+
+- CSRF same-origin guard para PayPal create-order, antes da leitura do JSON.
+- Checkouts PayPal órfãos: marcar FAILED quando a criação do provider falha, com atualização condicional somente em estado PENDING sem providerRef.
+- Validar URL de aprovação PayPal: HTTPS e host paypal.com ou subdomínio real; rejeitar URL inválido/não confiável.
+- **Novo risco descoberto:** Stripe checkout creation também é mutável e não tinha guard same-origin. Adicionada proteção same-origin antes do JSON parsing.
+- Stripe checkout: tracking do checkout local e cleanup condicional para falhas de provider; resposta Stripe malformada/incompleta devolve 502 e marca checkout como FAILED.
+- Testes de regressão source-level para guard CSRF, cleanup de órfãos e validação de approval URL. Stripe tests em `tests/stripe-checkout-security.test.mjs`.
+
+### Segurança Studio — backlog de revisão
+
+- Continuar auditoria de media/upload; o limite de tamanho, streaming e cleanup seguro estão implementados. Próximo hardening: validação MIME por conteúdo/magic bytes e política de formatos permitidos, garantindo que ficheiros não são publicados com tipo declarado enganador.
+- Revalidar DTOs e URLs entregues ao frontend para confirmar que downloads privados usam autenticação e que nenhum path de storage é exposto.
+
+### Produção narrativa — gate permanece bloqueado
+
+- Smokes sintéticos verdes não demonstram histórias canónicas distintas, aprovações editoriais humanas, ilustrações/audio final reais, temporada compilada ou minissérie final.
+- Não declarar Studio operacional end-to-end até executar e documentar uma produção real, com aprovação editorial e artefactos verificáveis em cada etapa.
+
+### Próximos gates
+
+1. Confirmar CI no head mais recente da PR #56; corrigir falhas sem enfraquecer checks.
+2. Revisão Stripe/PayPal: same-origin, ownership/guest capability, provider-state recovery, idempotency, concorrência, compensação e estados de falha.
+3. Auditar Webhooks e fulfillment (Stripe/PayPal), se presentes, quanto a assinatura, idempotência e transições de estado.
+4. Studio: validação de conteúdo de uploads e auditoria de media URLs/DTOs.
+5. Criar uma produção editorial real controlada e registar outputs, aprovações, custos, retries e artefactos; não usar fixtures como prova.
+6. Manter PRs Draft e sem merge enquanto gates de segurança/produção/schema e dependências não estiverem resolvidos.
+
+**Restrições mantidas:** sem merge, deploy, migração de produção, pagamento real, sandbox de pagamento ou alteração de infraestrutura sem autorização explícita.
+
+
+### Atualização incremental — hardening de uploads e Stripe
+
+- Studio assets: introduzida validação de assinatura do conteúdo (magic bytes) contra extensão para PNG, JPEG, GIF, WEBP, AVIF, PDF, MP3, WAV, OGG, M4A, MP4, WebM e EPUB; mismatch responde 415 e elimina apenas o ficheiro criado pelo upload.
+- Studio: testes para assinaturas conhecidas, extensões desconhecidas, mismatch e cleanup.
+- Website: Stripe checkout creation recebeu same-origin guard antes do JSON parsing, compensação condicional para checkouts órfãos e validação de sessão Stripe antes de devolver URL.
+- Website: testes em `tests/stripe-checkout-security.test.mjs`.
+- CI de Studio e Website para estas alterações está em execução; não declarar checks verdes até terminar no head de cada branch.
+
+- Website Stripe checkout: added validation of the returned hosted checkout URL; only HTTPS `checkout.stripe.com` is accepted, with regression test. Latest Website CI must validate this commit before considering the branch green.
+
+- Studio illustration imports: manual image import now validates actual PNG/JPEG/WEBP signature before service attaches and auto-approves the frame. Invalid/mismatched content is rejected with 415 and temporary files are cleaned. Added regression helper tests.
+
+
+### Atualização incremental — 28 Nov 2026 (hardening de uploads e validação)
+
+- Identificado e corrigido erro de comparação de magic bytes: os testes e validadores agora comparam bytes binários reais, não escapes literais.
+- Corrigido teste de upload mismatch que estava a receber 404 por não isolar a dependência de ownership; o cenário testa agora especificamente a rejeição 415 de conteúdo inválido.
+- Voice Library: upload agora valida assinaturas WAV (RIFF/WAVE), MP3 (ID3 ou frame MPEG), M4A (ftyp), OGG (OggS) e FLAC (fLaC) antes de registar/guardar amostra; mismatch responde 415.
+- Adicionados testes para rejeição de voice sample inválida e formatos permitidos.
+- Studio CI e Cloud Validation no SHA atual estão pendentes/em execução. A última execução anterior falhou no teste por isolamento incompleto; correção foi aplicada e os novos checks ainda não concluíram.
+- Website PR #56: revisão read-only da Stripe webhook confirmou verificação da assinatura, correspondência provider/session/checkout, modo payment, estado paid, amount/currency e fulfillment idempotente por transição condicional. Falha de pagamento só marca checkout PENDING como FAILED; não ressuscita checkout falhado. Não foram efetuados pagamentos nem testes live.
+- Bloqueios continuam: prova editorial real end-to-end, visual/manual media-flow, compatibilidade nativa, reconcilição de pagamentos/produção, revisão de baseline de schema e autorização de rollout.
+- Sem merge, deploy, migrações de produção, pagamentos ou sandbox.
+
+
+### 28 nov 2026 — falha CI na validação de assinatura Voice Library
+
+- Studio PR #98 SHA `b45ddb91`: CI e Story Production Cloud Validation falharam porque a rota de upload de Voice Library não chamava o validador de assinatura; o teste existente revelou que ficheiros WAV falsos eram aceites.
+- Correção aplicada em `c61e4da2`: rejeita extensões não permitidas e valida a assinatura do conteúdo antes de registar o sample (HTTP 415); o teste existente confirma que `add_voice_sample` não é chamado quando o conteúdo é inválido. A CI do novo SHA está pendente.
+- CI FFmpeg/Tauri e frontend permanecem bem; Smoke Distribution Hub V6 passou. Website PR #56 CI e visibility checks passaram no SHA `01a4bddf`.
+- Smoke de produção narrativa continua sintético: aprovação editorial 0, bundle de 5 histórias não aprovado, guia/compilação/temporada não gerados. Não equivale a produção real.
+
+
+### 28 nov 2026 — auditoria Voice Preview: falha silenciosa corrigida
+
+- O serviço de preview ainda produzia WAV silencioso quando o motor eSpeak estava ausente, enquanto a API devolvia `ok: true`; isto podia induzir a equipa editorial em erro.
+- Corrigido: ausência/falha do motor TTS local agora levanta erro explícito, não cria ficheiro silencioso nem reporta sucesso. Fallback remoto indisponível também não deve gerar um preview falso.
+- Adicionados testes negativos para engine ausente e preview que não é criado. CI será usada para validar no SHA final.
+
+
+### 29 nov 2026 — revalidação CI e revisão de media frontend
+
+- Studio PR #98, head SHA `fe8b7c30bba6a5f2778e5c56e6f5e1ca408b0ec2`: `Studio CI` run 46204095356 concluído com sucesso nos 3 jobs (`frontend-build`, `tauri-windows-check`, `backend-validate`). `Story Production Cloud Validation` run 46204095311 e `Distribution Hub V6 Smoke` run 46204095312 também concluídos com sucesso. Todos confirmados no SHA exato.
+- Website PR #56, head SHA `01a4bddf15ad196084bfb1886c2df9f3bb0f5ba3`: `Website CI` run 46113303515 e `Repository Visibility Only` run 46113303531 verdes. A validação PostgreSQL efémera, Prisma migration deploy/status/diff, roles/RLS/grants, typecheck, unit/integration tests e build concluíram.
+- Website PR #47, SHA `5dbea06fce0675418b6cdc7ab20bba0afbb73114`: CI e visibility checks continuam verdes; permanece base da cadeia de pagamentos e Draft.
+- Revisão frontend Studio confirma downloads e previews de outputs locais via endpoint project-media com Bearer; voice previews e updater usam endpoints privados dedicados. O endpoint project-media limita os paths aos campos explicitamente referenciados no JSON do projeto, canonicaliza paths e aplica allowlist.
+- Follow-up de privacidade/segurança identificado: OutputsPanel ainda permite abrir diretamente URLs HTTP(S) externas guardadas nos outputs e carregar imagens remotas sem referrer-policy explícita. Avaliar origem legítima desses links e restringir/mediar por política antes da certificação visual; não usar URLs externas como substituto de media privada autenticada.
+- CI verde não substitui runtime nativo Android/iOS, testes visuais de todos os media flows, revisão independente das rotas, nem produção editorial real. Cloud validation continua sintética; nenhuma aprovação editorial humana ou temporada real demonstrada.
+- Restrições mantidas: PRs Draft, sem merge/deploy, produção, migrações, pagamentos ou sandbox.
+
+### 29 nov 2026 — PR #100 concluída pela CI e follow-up de política de media
+
+- Studio PR #100 (security/studio-remote-media-policy-2026-11-29), head SHA 6915114cde29f0e12b4ed6fb1854fcb1037bbecd: Studio CI run 46282375024 terminou com sucesso nos três jobs: backend-validate, frontend-build e tauri-windows-check.
+- O frontend executou npm run test:media e passou os testes de política URL; build Vite e artefacto frontend foram produzidos. O build Tauri Windows e validação backend também passaram no mesmo run.
+- A política permite apenas HTTPS externo sem credenciais, rejeita hosts locais, IPv4 privados/reservados, IPv6, esquemas não HTTP(S), e normaliza trailing-dot em hostnames antes de verificar. OutputsPanel aplica esta validação a previews e links externos; media não aprovada segue pelo endpoint autenticado de media do projeto e falha fechada se não existir autorização.
+- PR #100 continua Draft e empilhada sobre PR #98; não foi integrada. O teste client-side reduz navegação/embedding acidental, mas não é uma fronteira de segurança server-side nem substitui CSP, allowlist de domínios de negócio ou validação de origem de media no backend. URLs externas permitidas ainda requerem decisão editorial/produto sobre domínios autorizados.
+- A PR #98 mantém head SHA b50415e91c8834ea1e6c6a745ca3df47b8336712; a validação de CI completa previamente confirmada continua aplicável a esse commit.
+- Bloqueios de produto continuam: smoke narrativo é sintético; falta gerar uma obra real e validar manualmente texto, ilustrações, vozes, EPUB, audiobook e vídeo/minissérie. Também faltam testes runtime nativos e revisão independente de segurança.
+- Sem merge, deploy, migrações de produção, pagamentos ou sandbox.
+
+
+### 29 nov 2026 — revalidação dos heads, cadeia PR #100 e auditoria de concorrência
+
+- Studio PR #98 head atualizado para `fbf44b4f79a85d77b64970565b5d51e61f4e80e2`. Workflows deste SHA: Studio CI run 46287881407, Story Production Cloud Validation run 46287881377 e Distribution Hub V6 Smoke run 46287881465 — os três concluídos com sucesso. PR continua Draft/open, mergeable reportado true.
+- Studio PR #100 head `6915114cde29f0e12b4ed6fb1854fcb1037bbecd`: Studio CI run 46282375024 success. O compare atual entre branch #98 e #100 reporta diverged: base (#98) ahead_by=2 e head (#100) behind_by=2, total_commits=13, merge-base b50415e91. Antes de integrar qualquer PR, reconciliar a branch #100 com os dois commits recentes de documentação da #98 e executar CI novamente no head reconciliado. Não fazer force-push.
+- Website PR #56 head `01a4bddf15ad196084bfb1886c2df9f3bb0f5ba3`: Website CI run 46113303515 e Repository Visibility Only run 46113303531 success.
+- Website PR #47 head `5dbea06fce0675418b6cdc7ab20bba0afbb73114`: Website CI run 45776324141 e Repository Visibility Only run 45776324143 success.
+- Revisão read-only adicional do asset registry: manifests IP/context/project consultados filtram status=published, e raw-assets também filtra published; não foi observado leak de draft através destes manifestos nesta revisão. File-serving público valida status published.
+- Follow-up de integridade: `asset_registry_service.py` lê o JSON registry, altera listas e grava o ficheiro inteiro sem lock nem escrita atómica. Chamadas concorrentes (register/update/publish/archive/rollback) podem intercalar e perder alterações ou deixar JSON truncado em crash. Não é exposição direta de segurança, mas risco de integridade/editorial. Abrir follow-up de serialização (lock interprocess + temp-file/atomic replace, testes concorrentes/crash) antes de carga multi-worker.
+- Confirmado: todas as quatro PRs continuam abertas e Draft; nenhum merge, deploy, migration, pagamento ou sandbox foi executado.
+- Gates de produto continuam bloqueados: produção narrativa real/editorial, testes manuais/visuais de media e runtime nativo, revisão independente e reconciliação/rollout de pagamentos.
+
+
+### 30 nov 2026 — Asset Registry atomicity follow-up PR #101
+
+- Criada PR #101 Draft: https://github.com/AndreVazao/baribudos-studio/pull/101, branch `fix/studio-asset-registry-atomic-lock-2026-11-30`, empilhada sobre #98.
+- Commit inicial `6e9690b444dc920acd2454827e7513eff482c83a`: introduz lock interprocess (fcntl POSIX e fallback msvcrt Windows) nas mutações register/update/publish/archive/rollback e escrita JSON por temp-file no mesmo diretório, flush/fsync e replace atómico.
+- CI no commit 6e9690b está em execução; check-runs observados in_progress. Não declarar verde até conclusão.
+- Limitação/pendência: adicionar testes concorrentes multi-process e testes de falha/recuperação da escrita atómica; validar comportamento Windows lock e integração runtime. Draft não pode ser removida até estes gates.
+- Nenhuma merge/deploy/produção/migration/payment/sandbox executada.
+
+
+## Atualização de execução — 30/11/2026, 16:40 UTC
+
+### Studio PR #101 — asset registry
+- Head atual: `2731ce6b3a6a2a3628c6621f27c39e73b080c23` (branch `fix/studio-asset-registry-atomic-lock-2026-11-30`).
+- Corrigida a estrutura do fallback Windows: captura de `ImportError` fica fora do bloco que contém o `yield`, para impedir uma segunda execução da mutação em caso de ImportError interno.
+- Escrita atómica mantém tempfile no mesmo diretório, flush/fsync e replace; acrescenta fsync do diretório best-effort.
+- Novos testes unittest: replace falhado preserva conteúdo antigo e remove temporário; replacements verificam JSON íntegro; 8 processos independentes exercitam register, IDs únicos e versões consecutivas.
+- CI Windows passa a executar o teste de registry dedicado para cobrir o lock msvcrt.
+- CI deste SHA: runs iniciados, ainda pendentes no momento desta atualização. Não considerar validado até conclusão.
+
+### Dependências
+- PR #100 CI concluída com sucesso no head `6915114cde29f0e12b4ed6fb1854fcb1037bbecd`, mas base/head divergidos e branch não reconciliada com a versão mais recente da PR #98. Continua Draft.
+- PR #98 roadmap commit `c4a2dc40e7aab7923fbe5779dea99b0a54c54d0d`: Distribution Hub, Story Production Cloud Validation e Studio CI concluíram com sucesso.
+- Website PR #56: Website CI e Repository Visibility Only concluíram com sucesso no SHA `01a4bddf15ad196084bfb1886c2df9f3bb0f5ba3`; PR #47 também tem checks verdes no SHA previamente validado.
+
+### Gates ainda ativos
+- PRs continuam Draft; sem merges, deploys, migrações ou operações de produção.
+- #101 precisa CI completa e validação runtime Windows do lock; os testes de concorrência devem provar sem perdas de updates.
+- #100 precisa reconciliação de branch e reexecução de CI no head reconciliado.
+- Produção editorial real permanece bloqueada; smoke tests não são histórias aprovadas nem outputs editoriais reais.
+
+
+### Reconciliation de branches — 30/11/2026, 16:43 UTC
+- PR #100 reconciliada com a base atual da PR #98 (merge commit `21f4cb35dd8b08566bdbb8d643f2ed56a536c8cf`). Compare base/head confirma `ahead`, `behind=0`; CI run 1500 está em progresso.
+- PR #101 reconciliada com a base atual da PR #98 (merge commit `0cb9de3ed8c9c4d7e8bfdfb27edf890b1a776f31`). Compare confirma `ahead`, `behind=0`; CI nova está queued/in_progress.
+- Windows CI inicial de #101 falhou apenas no comando de descoberta unittest (diretório tests não é package importável no Windows). Corrigido comando para executar script diretamente; ainda aguarda novo runtime Windows do lock.
+- Linux backend-validate no SHA `2731ce6b3a6a2a3628c6621f27c39e73b080c23` terminou success; os 3 testes asset registry atomic/concurrency constam como `ok` nos logs. SHA mais recente reconciliado precisa repetir CI.
+- PR #100/#101 continuam Draft e sem merge para main; reconciliação foi feita apenas nas branches dependentes, sem force-push.
+
+
+### Estado de validação atualizado — 30/11/2026, 16:46 UTC
+- PR #100 reconciliada e CI verde no merge commit `21f4cb35dd8b08566bdbb8d643f2ed56a536c8cf`: frontend build + testes bearer/media, backend, Tauri Windows. Compare base e head está `ahead`, `behind=0`; mergeability confirmada true, mas mantém Draft.
+- PR #101: Linux backend-validate/frontend-build/produção narrativa smoke/Distribution Hub passaram nos SHAs anteriores. Windows runtime test falhou duas vezes por problemas no comando de execução (unittest discovery e working-directory relativo), não por lock; correções aplicadas e CI no head `28e1f88dde1789901517a630c3a7d72d9b47f8a0` está em progresso. Não afirmar validação Windows.
+- Website PR #56 recebe correção de checkout Stripe: idempotency key baseada no checkout; expira sessão Stripe se a referência local falhar; se expiração não puder ser confirmada, mantém checkout PENDING e grava providerRef para permitir webhook/reconciliação. Teste estático adicionado. CI no SHA `ae02e09b1d09c41f09465934de712eee0921f7a6` está queued/in_progress.
+- Todos os PRs mantêm Draft; sem merge, sandbox, produção, pagamentos ou migrations.
+
+
+### Checks concluídos — 30/11/2026, 16:47 UTC
+- Studio PR #100 CI verde no head reconciliado: frontend-build (incl. bearer + 18 casos media policy), backend-validate e tauri-windows-check. Base/head compare está ahead 15/behind 0; PR mergeable=true, Draft.
+- Website PR #56 CI verde no SHA `ae02e09b1d09c41f09465934de712eee0921f7a6`: visibility, validate (migration ledger/schema, Supabase grants/RLS, typecheck, unit, PostgreSQL integration, build), Vercel Preview Comments. Draft.
+- Studio PR #101: Linux frontend e backend success, bundle smoke success. Windows check continua em progresso no head reconciliado, antes de executar o teste lock Windows; duas falhas anteriores foram de localização do comando, já corrigidas. Aguardar resultado Windows.
+
+
+### Asset Registry Windows runtime — 30/11/2026, 16:49 UTC
+- PR #101 head `ecd5ff9c0ca1db0f135527df1678706430d9dccc`: backend-validate e frontend-build success; bundle and Distribution Hub smoke success.
+- Windows job passou o step `Test asset registry atomic writes and Windows process lock` (3 testes: replace fail recovery, atomic JSON replacement, 8 processos concorrentes) após corrigir PYTHONPATH. Tauri Windows cargo check ainda está in_progress; não declarar CI completa.
+- PR #101 branch está reconciliada com base atual: compare e5... -> ecd... ahead 10, behind 0; PR mergeable=true, Draft.
+
+
+### Reconciliação após avanço da base — 30/11/2026
+- PR #98 head `49db9c7f927c97eba6188a275c29da743aec53b8`: checks anteriores completos e verdes (backend, frontend, Windows/Tauri, production bundle e Distribution Hub smoke).
+- A base avançou quatro commits desde a última reconciliação de #100 e #101. Ambas as branches foram atualizadas por merge commits (sem force-push), com o head atual #98 como primeiro parent.
+- PR #100 novo head `b961075fe09aa48c6fbdddad1b95540e2fadc551`; compare com #98: ahead 16, behind 0. Código de media policy foi reaplicado sobre outputs atuais e workflow/package reconciliados. CI recomeçou, ainda in_progress.
+- PR #101 novo head `82ad59a35cb1d090a70a6b0e173cb5ed4c59c99c`; compare com #98: ahead 11, behind 0. Workflow de lock tests Windows preserva as novas etapas de CI base. CI recomeçou, ainda in_progress.
+- Website PR #56 head `ae02e09b1d09c41f09465934de712eee0921f7a6`: visibility, validation e preview checks anteriormente success. Stripe orphan session idempotency/expiry/recovery hardening coberto por CI.
+- PRs permanecem Draft. Não houve merge, deploy, migrações de produção, Sandbox payments ou alterações de produção.
+
+
+### Auditoria de recuperação de pagamentos e falha de reconciliação — 30/11/2026
+- Website #56: detetado cenário de sessão Stripe criada no provider mas providerRef local ausente quando a gravação falha e expiração não pode ser confirmada. Checkout permanece PENDING e referência é tentada.
+- Novo recovery no webhook Stripe: evento com assinatura validada e metadata checkoutId pode ligar providerRef atomicamente apenas a checkout Stripe PENDING, providerRef=null e valor/moeda exatos; faz refetch e valida referência antes fulfillment. Teste estático de guard adicionado. CI ainda in_progress no head `71e3e34cca08916e03e43387c22cf6cc7db2bac7`.
+- PR #101 branch reconciliação omitiu inicialmente o asset registry service/test file ao construir a merge tree; CI Windows confirmou erro file-not-found (não falha do lock). Restaurados os dois ficheiros num commit corretivo `91b742b6263f2b16d87db2b89d345f200e2635fd`; CI rerun.
+- PR #100 CI: frontend e backend success; Windows/Tauri ainda in_progress no head `b961075fe09aa48c6fbdddad1b95540e2fadc551`.
+- PR #101 CI no head corrigido: queued/in_progress. Não considerar completa até Windows tests e Tauri check pass.
+
+
+### Validação final deste ciclo — 30/11/2026
+- PR #100 reconciliada no head `b961075fe09aa48c6fbdddad1b95540e2fadc551`: backend, frontend/media tests e Tauri Windows todos success. Compare com PR #98 head `49db9c7f927c97eba6188a275c29da743aec53b8`: ahead 16 / behind 0.
+- PR #101 head corrigido `91b742b6263f2b16d87db2b89d345f200e2635fd`: service + tests restaurados depois da omissão no merge tree; frontend e backend success, Windows/Tauri ainda in progress.
+- Website #56: recovery webhook Stripe e teste corrigido após assertion excessivamente específica. CI rerun no SHA `218ea6f964d5b5031f1dff562015805954d38f6b` in_progress; a falha anterior foi exclusivamente assertion textual (93/94 tests pass), corrigida para validar o predicate multiline.
+- PRs continuam Draft; não merge, deploy, sandbox, pagamentos nem migrations de produção.
+
+
+### Última correção da CI #101 — 30/11/2026
+- O commit corretivo anterior restaurou os ficheiros service/test, mas a tree merge retirou o step dedicado Windows. Job confirmou que o step não estava no workflow. Restaurado novamente no head `3e72a2e1c0d037cc5d8e3fc6d5dc4649a152a157`.
+- CI do #101 foi reiniciada e está queued. Confirmar explicitamente que o job Windows executa o step `Test asset registry atomic writes and Windows process lock`, depois aguardar Tauri check.
+- #100 CI verde: backend/frontend/Tauri Windows concluídos success no head reconciliado.
+- Website #56 CI ainda in_progress após corrigir assertion do webhook recovery; aguardamos novo resultado.
