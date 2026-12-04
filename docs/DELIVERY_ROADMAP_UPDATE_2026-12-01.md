@@ -138,3 +138,28 @@ Comparação recalculada contra o head #98 `8cc6696...`:
 
 ### Restrições
 Todas as PRs continuam Draft. Sem merge, deploy, migrações de produção, alterações de secrets, pagamentos reais ou Sandbox. CI verde representa apenas os checks executados no SHA indicado; não equivale a produto pronto nem a autorização operacional.
+
+
+## Atualização de validação — 4 de dezembro de 2026, após conclusão das CI
+
+Esta atualização prevalece sobre estados "in progress" registados acima.
+
+### Resultados confirmados
+- **Studio PR #98, SHA documental `fc63bea91e611a6c5f811e141c93ecf93877a4b4`:** run `47377599833` concluído com sucesso nos três jobs: backend-validate, frontend-build e tauri-windows-check. O backend executou também a validação FFmpeg/video pipeline e gerou os manifestos/inventários de autorização.
+- **Website PR #56, SHA `fa8449c9676c36bfee090c2c19abc8d986e3e233`:** run `47377463689` concluído com sucesso. Passaram secret hygiene, Prisma generate, migrações em PostgreSQL isolado, ledger, schema, Supabase roles/RLS/grants, TypeScript, unit tests, PostgreSQL integration tests e build.
+- A correção dos três testes acoplados à antiga localização da lógica Stripe está, portanto, validada por uma CI completa no novo head. Isto não substitui testes com Stripe real nem valida pagamentos reais.
+- A documentação foi atualizada depois da adição dos testes de symlink e da correção dos testes Stripe. A CI do Studio foi executada no commit documental exato.
+
+### Divergência recalculada após atualização documental
+Base #98: `fc63bea91e611a6c5f811e141c93ecf93877a4b4`; merge-base comum: `49db9c7f927c97eba6188a275c29da743aec53b8`.
+- **PR #100:** 16 commits exclusivos na branch e 10 commits da base ainda não incorporados. Alterações exclusivas identificadas: workflow CI, package scripts, OutputsPanel, utilitário de política URL e testes. O compare API reporta branches divergentes; a PR não está pronta para merge.
+- **PR #101:** 13 commits exclusivos e 10 commits da base ainda não incorporados. Alterações exclusivas identificadas: workflow CI, serviço asset registry e testes de concorrência/atomicidade. Também divergente e não pronta para merge.
+- Os dois trabalhos tocam `.github/workflows/studio-ci.yml`; isto exige reconciliação explícita para preservar os passos de ambas as branches. Não foi feita integração automática nem force-push.
+- As PRs #100 e #101 continuam Draft. A indicação `mergeable=false` devolvida pelo GitHub reforça que não se deve tentar merge; é necessário reconciliar e voltar a validar.
+
+### Próximo ciclo
+1. Preparar branchs de integração independentes a partir do head #98 atual e reaplicar os commits funcionais de #100 e #101 com revisão de conflitos, sem sobrescrever o workflow.
+2. Em #100, validar URLs externas, comportamento fallback privado, OutputsPanel e política de domínios; executar CI completa e validação visual.
+3. Em #101, validar lock POSIX/Windows, atomic replace, crash safety e concorrência multiprocesso; executar CI completa em Linux e Windows.
+4. Retomar auditoria do storage (TOCTOU, schema de media e manifestos) e testes de ponta a ponta editorial/comercial.
+5. Manter as PRs Draft até gates técnicos, funcionais, de segurança e editoriais; sem merge/deploy/produção/migrações/pagamentos reais sem autorização expressa.
