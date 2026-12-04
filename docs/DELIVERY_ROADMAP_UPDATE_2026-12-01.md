@@ -46,3 +46,55 @@ Este registo suplementar atualiza o plano mestre sem substituir o roadmap origin
 
 ## Estados semânticos
 CI verde significa apenas os checks executados no SHA. Não significa produto pronto, validação editorial, revisão independente ou autorização operacional.
+
+
+## Correção de estado — 4 de dezembro de 2026
+
+Esta secção prevalece sobre os SHAs e estados temporais anteriores deste documento.
+
+### Heads e CI confirmados nesta revisão
+
+- Studio PR #98: head `0e27b58a7035b529758bc8945cd9fa876f58963e`; Studio CI run `46763843672` success; Story Production Cloud Validation run `46763843664` success; Distribution Hub V6 Smoke run `46763843701` success.
+- Studio PR #100: head `b961075fe09aa48c6fbdddad1b95540e2fadc551`; CI run `46475567565` success no seu head, mas anterior à atualização da base #98.
+- Studio PR #101: head `3e72a2e1c0d037cc5d8e3fc6d5dc4649a152a157`; CI run `46476287324` success no seu head, incluindo Windows process lock, mas anterior à atualização da base #98.
+- Website PR #56: head `7a6e52204f5f6364ab562dcac99817937730e82a`; Website CI run `46763943427` success; Repository Visibility Only run `46763943385` success.
+
+### Divergência das branches Studio
+
+- PR #100 aponta para a branch de #98 como base. O compare registado na descrição da PR indica 16 commits ahead e 7 behind; a CI verde de #100 não valida a combinação com o head atual #98.
+- PR #101 aponta para a branch de #98 como base. O compare registado na descrição indica 13 commits ahead e 7 behind; a CI verde de #101 não valida a combinação com o head atual #98.
+- Ambas continuam Draft e não integradas. É obrigatório reconciliar cada ramo sem perder os seus ficheiros, testes ou passos de CI e executar novamente CI completa no head combinado. Não fazer force-push.
+
+### Auditoria adicional de autorização/media
+
+Revisão de código em #98 confirmou:
+- O principal autenticado é resolvido por Bearer contra sessão server-side; o user é relido de `data/users.json` e só autentica se `is_active is True`.
+- A rota de media do projeto depende de autorização de projeto e a autorização limita editor/creator a projetos cujo `created_by` corresponde ao user autenticado; owner/admin têm acesso global.
+- A rota de assets verifica acesso ao projeto e, quando aplicável, à IP; DTOs filtram caminhos físicos.
+- A rota pública de ficheiro exige estado `published`, valida extensão e resolve o caminho dentro do storage root.
+- A rota de media do projeto limita os caminhos aos campos reconhecidos no documento do projeto, rejeita traversal/extensões não permitidas e responde com `private, no-store` e `nosniff`.
+
+Limitações encontradas nesta revisão:
+- Os testes de media confirmam isolamento básico, mas ainda falta uma matriz explícita de integração para symlinks em cada rota de download (projeto, asset privado e asset público), incluindo symlink criado após o registo do asset.
+- A recolha recursiva de caminhos do projeto aceita qualquer campo reconhecido em qualquer subdocumento; deve ser avaliado se a allowlist deve ser restringida a secções de output/media com schema explícito.
+- As rotas de manifestos públicos por projeto/contexto/IP são deliberadamente públicas; confirmar que os serviços subjacentes filtram sempre por `published` e não expõem assets draft/archived.
+- A revisão é estática e parcial; não constitui auditoria independente nem validação visual/nativa.
+
+### Website Stripe — limite de evidência
+
+- O webhook valida assinatura Stripe antes de processar o evento, verifica provider/mode/metadata e só faz fulfillment quando `payment_status === paid` e montante/moeda correspondem.
+- A recuperação de referência órfã tem testes comportamentais mockados para estado, valor, moeda, metadata, corrida e idempotência.
+- Os testes atuais não exercitam o handler HTTP completo com Stripe SDK, assinatura, eventos duplicados, transação Prisma e concessão de biblioteca. Criar testes handler-level antes de considerar o fluxo pronto.
+- A função de fulfillment faz transição condicional PENDING → PAID e concede biblioteca na mesma transação; rever explicitamente retries/eventos concorrentes e casos de checkout guest/capability no contexto Stripe.
+
+### Próximas ações prioritárias
+
+1. Reconciliar #100 e #101 individualmente com o head #98 atual, preservando todos os ficheiros e workflows; CI Linux/Windows completa em cada head combinado.
+2. Criar testes handler-level do webhook Stripe, cobrindo assinatura inválida/válida, metadata/mode, tipos de evento, estado não pago, amount/currency mismatch, corrida de providerRef, duplicados, falha transacional e idempotência de fulfillment.
+3. Acrescentar testes de symlink/traversal para downloads de projeto, assets privados e assets publicados; verificar a filtragem de status nos serviços dos manifestos públicos.
+4. Validar outputs e fluxos nativos com artefactos reais, não apenas smoke tests sintéticos.
+5. Manter todas as PRs Draft até gates técnicos, funcionais e editoriais fechados.
+
+### Restrições operacionais mantidas
+
+Sem merge, deploy, migrações de produção, alterações de secrets, pagamentos reais ou Sandbox. CI verde é evidência apenas dos checks executados no SHA indicado; não equivale a produto pronto nem a autorização operacional.
