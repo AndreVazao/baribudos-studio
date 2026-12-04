@@ -98,3 +98,43 @@ Limitações encontradas nesta revisão:
 ### Restrições operacionais mantidas
 
 Sem merge, deploy, migrações de produção, alterações de secrets, pagamentos reais ou Sandbox. CI verde é evidência apenas dos checks executados no SHA indicado; não equivale a produto pronto nem a autorização operacional.
+
+
+## Correção de estado — 4 de dezembro de 2026, revisão das 16:35 UTC
+
+Esta secção prevalece sobre todos os SHAs e estados temporais anteriores deste documento.
+
+### Studio PR #98 — storage privado e media delivery
+- Branch: `security/studio-private-storage-serving-2026-11-26`.
+- Head confirmado: `8cc6696eef9bda4279723521f6240feb6f43036d`.
+- Studio CI run `47286636581`: **success** nos três jobs — backend validation, frontend build e Tauri Windows check.
+- Story Production Cloud Validation run `47286636533`: **success**.
+- Distribution Hub V6 Smoke run `47286636757`: **success**.
+- Foram acrescentados três testes de integração contra symlink escape nas rotas de download de media do projeto, asset privado e asset público publicado. Os testes confirmam 404 e ausência de bytes secretos; fazem skip apenas quando o sistema operativo não suporta criação de symlinks.
+- PR permanece Draft e não integrada. Os testes cobrem symlinks presentes no momento do pedido; não provam, por si só, resistência a TOCTOU com troca de symlink entre validação e abertura do ficheiro.
+
+### Website PR #56 — Stripe/PayPal
+- Head confirmado após correção: `fa8449c9676c36bfee090c2c19abc8d986e3e233`.
+- A CI anterior no head `5541da3a4e2253929cd3ef96e910db7788f14788`, run `47286829025`, falhou em três testes unitários. Typecheck, migration ledger/schema e Supabase grants/RLS passaram; PostgreSQL integration e build foram skipped por falha na etapa unit.
+- Causa: testes estáticos continuavam a procurar a lógica interna na rota HTTP Stripe depois de esta ter sido extraída para `src/lib/stripe-webhook-handler.mjs`. Os três testes não identificavam uma falha funcional do handler; estavam acoplados à localização antiga da implementação.
+- Correção aplicada em dois commits:
+  - `32c26a78f00d623105e51947d8d920275f37af12`: adapta os testes de erro para validar o wrapper e o handler delegado.
+  - `fa8449c9676c36bfee090c2c19abc8d986e3e233`: adapta a verificação de recovery para inspecionar o handler que contém efetivamente a lógica.
+- No SHA `fa8449c...`, a Vercel Preview Comments passou; a validação principal `47377463689` estava **in_progress** às 16:35 UTC. Não declarar CI verde até conclusão de migrations/schema, RLS/grants, typecheck, unit, PostgreSQL integration e build no SHA exato.
+- A PR continua Draft; sem Sandbox capture, pagamentos reais, deploy ou alterações de produção.
+
+### Divergência atual das branches Studio
+Comparação recalculada contra o head #98 `8cc6696...`:
+- PR #100: 16 commits ahead / 9 behind; merge-base `49db9c7f927c97eba6188a275c29da743aec53b8`. Alterações relevantes: workflow Studio CI, política `safeExternalMediaUrl`, OutputsPanel e testes de media.
+- PR #101: 13 commits ahead / 9 behind; mesmo merge-base. Alterações relevantes: workflow Studio CI, asset registry atómico e testes concorrentes.
+- As CI verdes anteriores de #100 e #101 não validam a combinação atual com #98. Ambas permanecem Draft. Reconciliar cada branch separadamente, sem force-push, preservando workflows e testes e exigindo CI completa no novo head.
+
+### Prioridades técnicas em aberto
+1. Confirmar a conclusão da CI #56 no SHA `fa8449c...`; corrigir qualquer falha funcional que surja, sem enfraquecer os testes.
+2. Reconciliar #100 e #101 separadamente com #98 e validar CI Linux/Windows no head combinado.
+3. Prosseguir auditoria de TOCTOU, schema explícito dos campos de media e filtragem published/draft/archived nos manifestos públicos do Studio.
+4. Adicionar testes de integração Stripe para eventos duplicados, retries, concorrência real de fulfillment e concessão de biblioteca, incluindo checkout guest/capability.
+5. Validar o pipeline Studio com uma história editorial real — texto, ilustração, voz, EPUB, audiobook e vídeo — com aprovação humana e artefactos verificáveis. Smoke sintético não é prova de produção editorial.
+
+### Restrições
+Todas as PRs continuam Draft. Sem merge, deploy, migrações de produção, alterações de secrets, pagamentos reais ou Sandbox. CI verde representa apenas os checks executados no SHA indicado; não equivale a produto pronto nem a autorização operacional.
