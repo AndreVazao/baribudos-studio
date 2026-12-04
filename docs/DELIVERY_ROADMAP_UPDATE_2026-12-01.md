@@ -163,3 +163,32 @@ Base #98: `fc63bea91e611a6c5f811e141c93ecf93877a4b4`; merge-base comum: `49db9c7
 3. Em #101, validar lock POSIX/Windows, atomic replace, crash safety e concorrência multiprocesso; executar CI completa em Linux e Windows.
 4. Retomar auditoria do storage (TOCTOU, schema de media e manifestos) e testes de ponta a ponta editorial/comercial.
 5. Manter as PRs Draft até gates técnicos, funcionais, de segurança e editoriais; sem merge/deploy/produção/migrações/pagamentos reais sem autorização expressa.
+
+
+## Atualização de auditoria — 4 de dezembro de 2026, após CI #102/#103
+
+### Resultados finais confirmados
+- **Studio PR #102**, head `1317d74e9ca8d44bbbc9daafcec4f06df27cde3c`: frontend-build, backend-validate e tauri-windows-check concluídos com sucesso. A execução frontend inclui `test:auth`, `test:media` e build.
+- **Studio PR #103**, head `deb5bae99cea99be6dee1c4c18994b4d381d109a`: frontend-build, backend-validate, tauri-windows-check, Distribution Hub V6 Smoke e EPUB/audiobook/mini-series/five-story bundle concluídos com sucesso.
+- #102 e #103 permanecem Draft, não integradas. `mergeable=true` é apenas a indicação de ausência de conflito de merge pelo GitHub, não aprovação de segurança ou autorização para integrar.
+- #103 contém a correção fail-closed do asset registry: JSON inválido, estrutura inválida e falhas de leitura já não são convertidos em lista vazia. Testes verificam que uma mutação perante conteúdo corrompido preserva os bytes originais.
+
+### Auditoria aprofundada do storage — novos achados
+1. **TOCTOU confirmado como risco residual:** as rotas privadas e públicas resolvem/canonicalizam o caminho e verificam `is_file()`, mas devolvem um `FileResponse(path)` que abre o caminho posteriormente. A validação e a abertura não são uma operação atómica. Uma troca de symlink entre esses momentos pode invalidar a garantia da validação anterior. Os testes atuais cobrem symlink já presente, não a troca concorrente entre validação e abertura.
+2. **Autorização de media de projeto demasiado abrangente:** `_project_media_paths()` percorre recursivamente todo o documento e aceita qualquer string sob chaves genéricas como `file_path`, `storage_path`, `cover_image`, `illustration_path`, `thumbnail_path` ou `preview_path`, em qualquer profundidade. Isto pode transformar campos não destinados a serving numa autorização implícita de media. O modelo `Project` confirma campos top-level `cover_image` e `illustration_path`, além de `story` e `outputs` dinâmicos; não há ainda schema fechado que justifique aceitar qualquer ocorrência recursiva.
+3. **Manifestos públicos:** os builders do asset registry aplicam filtros `status=published` nas consultas para IP, contexto e projeto; o endpoint raw também filtra published. O sanitizer remove caminhos físicos e só constrói URL pública para status published. Manter testes que provem estas propriedades no nível HTTP, não apenas unitário.
+4. **Media externa:** #102 valida a política no cliente e só permite HTTPS/hosts aprovados pelo helper; isto não constitui uma barreira de segurança server-side nem proteção geral contra SSRF/DNS rebinding para futuros fetches efetuados pelo backend.
+
+### Ações obrigatórias antes de fechar segurança
+- Substituir serving por caminho por abertura segura de ficheiro e streaming a partir do handle já aberto; no POSIX, percorrer diretórios relativamente a um descritor de root com `O_DIRECTORY`/`O_NOFOLLOW` quando suportados e abrir o ficheiro final com `O_NOFOLLOW`. Definir implementação e testes Windows equivalentes, sem alegar garantia cross-platform antes de os validar.
+- Criar testes determinísticos de corrida: trocar symlink depois da validação mas antes da leitura e provar que bytes fora do storage root nunca são enviados.
+- Trocar a recolha recursiva por extratores de caminhos explícitos, versionados e testados para os campos reais do modelo de projeto e outputs suportados. Campos desconhecidos não concedem acesso.
+- Adicionar testes HTTP dos manifestos com assets draft, archived e published, incluindo nested output manifests.
+- Não alterar nem integrar automaticamente #98/#102/#103 enquanto estas alterações não forem implementadas e validadas.
+
+### Próximo ciclo de trabalho
+1. Criar uma branch de hardening de serving seguro baseada no head mais recente da #98 e manter o contrato HTTP existente.
+2. Implementar open-handle streaming com testes de corrida em Linux e Windows.
+3. Fechar schema explícito de media e validar compatibilidade com os formatos de output existentes.
+4. Validar manifestos públicos por HTTP e garantir exclusão de draft/archived.
+5. Reexecutar CI completa Studio, Story Production, Distribution Hub e Tauri Windows no SHA final.
