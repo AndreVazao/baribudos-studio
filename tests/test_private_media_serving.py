@@ -374,5 +374,88 @@ class PrivateMediaServingTests(unittest.TestCase):
         self.assertFalse(illustration_generation._uploaded_image_signature_matches(".gif", b"GIF89a"))
 
 
+    def test_project_media_rejects_symlink_escape_at_serving_boundary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "storage"
+            outside = Path(directory) / "outside"
+            root.mkdir()
+            outside.mkdir()
+            secret = outside / "secret.mp4"
+            secret.write_bytes(b"outside-private-video")
+            link = root / "outputs"
+            try:
+                link.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is not supported or not permitted on this host")
+
+            project = {
+                "id": "project-1",
+                "created_by": "editor-1",
+                "outputs": {"video": {"file_path": "outputs/secret.mp4"}},
+            }
+            with patch.object(project_route_auth, "read_json", return_value=[project]), patch.object(
+                project_media, "read_json", return_value=[project]
+            ), patch.object(APP_CONFIG, "storage_root", root):
+                response = self.client.get(
+                    "/api/projects/project-1/media",
+                    params={"path": "outputs/secret.mp4"},
+                )
+            self.assertEqual(response.status_code, 404)
+            self.assertNotIn(b"outside-private-video", response.content)
+
+    def test_private_asset_download_rejects_symlink_escape(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "storage"
+            outside = Path(directory) / "outside"
+            root.mkdir()
+            outside.mkdir()
+            secret = outside / "secret.png"
+            secret.write_bytes(b"outside-private-image")
+            link = root / "assets"
+            try:
+                link.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is not supported or not permitted on this host")
+
+            asset = {
+                "asset_id": "asset-private",
+                "project_id": "project-1",
+                "storage_path": "assets/secret.png",
+                "status": "draft",
+            }
+            with patch.object(assets, "get_asset_by_id", return_value=asset), patch.object(
+                assets, "assert_project_access"
+            ), patch.object(APP_CONFIG, "storage_root", root):
+                response = self.client.get("/api/assets/asset-private/file")
+            self.assertEqual(response.status_code, 404)
+            self.assertNotIn(b"outside-private-image", response.content)
+
+    def test_public_asset_download_rejects_symlink_escape(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "storage"
+            outside = Path(directory) / "outside"
+            root.mkdir()
+            outside.mkdir()
+            secret = outside / "secret.png"
+            secret.write_bytes(b"outside-public-image")
+            link = root / "published"
+            try:
+                link.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is not supported or not permitted on this host")
+
+            asset = {
+                "asset_id": "asset-published",
+                "status": "published",
+                "storage_path": "published/secret.png",
+            }
+            with patch.object(public_assets, "get_asset_by_id", return_value=asset), patch.object(
+                APP_CONFIG, "storage_root", root
+            ):
+                response = self.client.get("/api/public/assets/asset-published/file")
+            self.assertEqual(response.status_code, 404)
+            self.assertNotIn(b"outside-public-image", response.content)
+
+
 if __name__ == "__main__":
     unittest.main()
