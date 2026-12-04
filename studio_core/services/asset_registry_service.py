@@ -54,7 +54,12 @@ def _locked_mutation(func):
             return func(*args, **kwargs)
     return wrapper
 
+
 VALID_STATUSES = {"draft", "approved", "published", "archived"}
+
+
+class AssetRegistryCorruptionError(RuntimeError):
+    """Raised when the persisted asset registry cannot be read safely."""
 
 
 def _now_iso() -> str:
@@ -86,12 +91,27 @@ def _normalize_status(value: Any) -> str:
 
 
 def _load_registry() -> List[Dict[str, Any]]:
-    if not REGISTRY_PATH.exists():
-        return []
     try:
-        return _safe_list(json.loads(REGISTRY_PATH.read_text(encoding="utf-8")))
-    except Exception:
+        raw = REGISTRY_PATH.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return []
+    except OSError as exc:
+        raise AssetRegistryCorruptionError(
+            f"Unable to read asset registry at {REGISTRY_PATH}"
+        ) from exc
+
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise AssetRegistryCorruptionError(
+            f"Asset registry contains invalid JSON at {REGISTRY_PATH}"
+        ) from exc
+
+    if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+        raise AssetRegistryCorruptionError(
+            f"Asset registry has an invalid structure at {REGISTRY_PATH}"
+        )
+    return data
 
 
 def _save_registry(data: List[Dict[str, Any]]) -> None:
@@ -277,11 +297,13 @@ def rollback_asset(asset_id: str) -> Optional[Dict[str, Any]]:
     for item in registry:
         if _identity_group(item) != group:
             continue
-        item["is_primary"] = item.get("asset_id") == asset_id
         if item.get("asset_id") == asset_id:
             item["status"] = "published"
+            item["is_primary"] = True
             if not item.get("published_at"):
                 item["published_at"] = _now_iso()
+        else:
+            item["is_primary"] = False
         item["updated_at"] = _now_iso()
     _save_registry(registry)
     return next((item for item in registry if item.get("asset_id") == asset_id), None)
@@ -299,7 +321,10 @@ def get_asset_by_id(asset_id: str) -> Optional[Dict[str, Any]]:
 
 
 def get_primary_asset(filters: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    items = get_assets({**filters, "is_primary": True})
+    items = get_assets(filters)
+    for item in items:
+        if bool(item.get("is_primary", False)):
+            return item
     return items[0] if items else None
 
 
