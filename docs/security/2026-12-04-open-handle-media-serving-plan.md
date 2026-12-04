@@ -97,3 +97,20 @@ This plan is not a security fix and must not be marked DONE until all are true:
 - Independent review confirms no path-based reopen remains in the protected media-serving routes.
 
 No merge, deployment, production migration, secret change or live operation is authorized by this document.
+
+
+## 7. Additional producer inventory — confirmed paths
+
+Further source inspection found concrete nested media fields that the schema extraction must account for (or deliberately exclude with a migration plan):
+
+- `story.pages[].illustration_path`: produced by `illustration_integration_service.enrich_story_pages_with_illustrations()`; story pages are also created by the project factory and production pipeline.
+- `outputs.covers.file_path`: written by `covers.py`, `factory_service.py` and `production_pipeline_service.py`.
+- `outputs.epub[language].file_path`, `outputs.audiobook[language].file_path`, and `outputs.video[language].file_path`: output maps written by factory/production flows.
+- `outputs.final_video.file_path` and `outputs.epub_editorial[language].file_path`: written by `final_media_render_service.py`.
+- `video_storyboard_package.slides[].image_path`: consumed by `final_media_render_service.py` when rendering a final video.
+- `story_layout.pages[].illustration_path`: produced by the story-layout service and separate from `story.pages[]`.
+- Project-level `cover_image` and `illustration_path`: declared in `Project` and `ProjectPatch`, and written by project/covers/production flows.
+
+The current media key set does not include every producer key (for example `image_path` and `cover_path`), so the explicit schema must be based on endpoint consumer needs, not a blanket expansion of accepted keys. In particular, storyboard and illustration frame references should be traced to their authoritative registry and project ownership before granting project-media access.
+
+Source files inspected on the PR #98 base: `studio_core/core/models.py`, `studio_core/api/routes/projects.py`, `studio_core/api/routes/covers.py`, `studio_core/services/factory_service.py`, `studio_core/services/production_pipeline_service.py`, `studio_core/services/illustration_integration_service.py`, `studio_core/services/final_media_render_service.py`, `studio_core/services/story_layout_service.py`, and `studio_core/api/routes/videos.py`.
