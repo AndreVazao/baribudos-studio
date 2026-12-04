@@ -163,3 +163,34 @@ Base #98: `fc63bea91e611a6c5f811e141c93ecf93877a4b4`; merge-base comum: `49db9c7
 3. Em #101, validar lock POSIX/Windows, atomic replace, crash safety e concorrência multiprocesso; executar CI completa em Linux e Windows.
 4. Retomar auditoria do storage (TOCTOU, schema de media e manifestos) e testes de ponta a ponta editorial/comercial.
 5. Manter as PRs Draft até gates técnicos, funcionais, de segurança e editoriais; sem merge/deploy/produção/migrações/pagamentos reais sem autorização expressa.
+
+
+## Atualização de execução — 4 de dezembro de 2026, 17:20 UTC
+
+Esta secção regista a reconciliação das alterações de media e asset registry com a base privada #98. Os estados de CI abaixo pertencem exclusivamente aos SHAs indicados.
+
+### Studio PR #102 — política de media externa reconciliada
+- Branch: `integration/studio-media-policy-on-private-storage-2026-12-04`.
+- Head: `1317d74e9ca8d44bbbc9daafcec4f06df27cde3c`.
+- Base: branch #98, head `534e884d81c3698aa8d78753432c972e802decdd`.
+- Studio CI run `47384982485`: **success** nos três jobs — frontend-build, backend-validate e tauri-windows-check.
+- O frontend executou `test:auth`, `test:media` e build. Backend executou compile/import, testes e validação FFmpeg. Tauri/Windows concluiu `cargo check`.
+- A PR permanece Draft e não integrada. A validação é client-side; não substitui allowlist/validação no servidor, CSP nem proteção contra DNS rebinding em qualquer fluxo server-side que venha a obter URLs externas.
+
+### Studio PR #103 — asset registry atómico reconciliado
+- Branch: `integration/studio-asset-registry-atomic-2026-12-04`.
+- Head inicial validado parcialmente: `e8ccef90c1d01874485d7498104d9a0a42bfd405`.
+- Head atualizado com correção de integridade: `5cb5c5fc08d9d1b6752c9f0c42b6477538e1f0d3`.
+- No head inicial, backend e frontend passaram; o teste explícito de escrita atómica/lock Windows passou; Tauri/Windows ainda estava em execução. Distribution Hub V6 Smoke e Story Production Cloud Validation passaram.
+- A revisão encontrou que `_load_registry()` convertia JSON inválido e estruturas inesperadas em lista vazia. Isto podia permitir que uma mutação subsequente substituísse silenciosamente dados corrompidos.
+- Correção aplicada no head `5cb5c5f...`: ausência de ficheiro continua a significar registry vazio; erros de leitura, JSON inválido e estrutura que não seja lista de objetos passam a lançar `AssetRegistryCorruptionError`, impedindo mutações silenciosas.
+- Foram acrescentados testes para ficheiro inexistente, JSON truncado, estruturas inválidas e preservação byte-a-byte do ficheiro corrompido quando uma mutação é tentada.
+- No SHA `5cb5c5f...`, a nova execução Studio CI (run `47385730603`) e Distribution Hub V6 Smoke (run `47385730719`) estavam **in_progress** às 17:20 UTC. Não declarar os checks concluídos antes de consultar o resultado final.
+- A PR permanece Draft e não integrada. A correção só fica validada depois da CI completa no novo SHA, incluindo o teste de lock Windows e Tauri.
+
+### Restrições e próximos gates
+1. Confirmar todos os checks do SHA atualizado #103; qualquer falha deve ser corrigida sem reduzir cobertura.
+2. Continuar auditoria TOCTOU no storage e restringir caminhos de media a campos de schema explícito.
+3. Rever manifests públicos e garantir que apenas assets publicados são incluídos.
+4. A política externa #102 continua a necessitar de controlo server-side/CSP nos fluxos aplicáveis.
+5. Manter #102 e #103 Draft até validação completa e revisão funcional. Sem merge, deploy, migrações, alterações de secrets ou operações comerciais reais.
