@@ -36,6 +36,31 @@ class AssetRegistryAtomicTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def test_missing_registry_is_treated_as_empty(self):
+        self.assertEqual(registry._load_registry(), [])
+
+    def test_corrupt_json_fails_closed_and_mutation_preserves_original_bytes(self):
+        corrupt = b'[{"asset_id":"preserve-me"},'
+        self.registry_path.write_bytes(corrupt)
+        with self.assertRaises(registry.AssetRegistryCorruptionError):
+            registry._load_registry()
+        with self.assertRaises(registry.AssetRegistryCorruptionError):
+            registry.register_asset({
+                "ip_slug": "must-not-overwrite",
+                "asset_type": "test_asset",
+                "context": "test",
+                "language": "pt",
+                "status": "draft",
+            })
+        self.assertEqual(self.registry_path.read_bytes(), corrupt)
+
+    def test_invalid_registry_structure_fails_closed(self):
+        for invalid in ('{"asset_id":"not-a-list"}', '[null]', '["not-an-object"]', '42'):
+            with self.subTest(invalid=invalid):
+                self.registry_path.write_text(invalid, encoding="utf-8")
+                with self.assertRaises(registry.AssetRegistryCorruptionError):
+                    registry._load_registry()
+
     def test_replace_failure_preserves_previous_registry_and_cleans_temp(self):
         previous = [{"asset_id": "previous", "value": "intact"}]
         self.registry_path.write_text(json.dumps(previous), encoding="utf-8")
