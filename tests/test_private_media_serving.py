@@ -46,7 +46,8 @@ class PrivateMediaServingTests(unittest.TestCase):
     def test_project_media_only_serves_paths_referenced_by_owned_project(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            file_path = root / "story.mp4"
+            file_path = root / "outputs" / "story.mp4"
+            file_path.parent.mkdir(parents=True)
             file_path.write_bytes(b"private-video")
             project = {
                 "id": "project-1",
@@ -55,9 +56,7 @@ class PrivateMediaServingTests(unittest.TestCase):
             }
             with patch.object(project_route_auth, "read_json", return_value=[project]), patch.object(
                 project_media, "read_json", return_value=[project]
-            ), patch.object(project_media, "resolve_storage_path", return_value=file_path), patch.object(
-                APP_CONFIG, "storage_root", root
-            ):
+            ), patch.object(APP_CONFIG, "storage_root", root):
                 response = self.client.get(
                     "/api/projects/project-1/media",
                     params={"path": "outputs/story.mp4"},
@@ -198,7 +197,9 @@ class PrivateMediaServingTests(unittest.TestCase):
 
     def test_private_asset_file_requires_project_or_ip_access(self):
         with tempfile.TemporaryDirectory() as directory:
-            file_path = Path(directory) / "private-cover.png"
+            root = Path(directory)
+            file_path = root / "editorial" / "assets" / "saga-one" / "cover" / "private-cover.png"
+            file_path.parent.mkdir(parents=True)
             file_path.write_bytes(b"private-cover")
             project_asset = {
                 "asset_id": "asset-project",
@@ -211,9 +212,7 @@ class PrivateMediaServingTests(unittest.TestCase):
                 assets, "assert_project_access"
             ) as authorize_project, patch.object(
                 assets, "assert_ip_read_access"
-            ) as authorize_ip, patch.object(
-                assets, "resolve_storage_path", return_value=file_path
-            ):
+            ) as authorize_ip, patch.object(APP_CONFIG, "storage_root", root):
                 allowed = self.client.get("/api/assets/asset-project/file")
             self.assertEqual(allowed.status_code, 200)
             self.assertEqual(allowed.content, b"private-cover")
@@ -305,7 +304,8 @@ class PrivateMediaServingTests(unittest.TestCase):
     def test_public_asset_endpoint_only_serves_published_registry_entries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            file_path = root / "cover.png"
+            file_path = root / "covers" / "cover.png"
+            file_path.parent.mkdir(parents=True)
             file_path.write_bytes(b"published-cover")
             draft = {"asset_id": "asset-draft", "status": "draft", "storage_path": "covers/cover.png"}
             published = {"asset_id": "asset-live", "status": "published", "storage_path": "covers/cover.png"}
@@ -314,8 +314,8 @@ class PrivateMediaServingTests(unittest.TestCase):
             self.assertEqual(denied.status_code, 404)
 
             with patch.object(public_assets, "get_asset_by_id", return_value=published), patch.object(
-                public_assets, "resolve_storage_path", return_value=file_path
-            ), patch.object(APP_CONFIG, "storage_root", root):
+                APP_CONFIG, "storage_root", root
+            ):
                 allowed = self.client.get("/api/public/assets/asset-live/file")
             self.assertEqual(allowed.status_code, 200)
             self.assertEqual(allowed.content, b"published-cover")
