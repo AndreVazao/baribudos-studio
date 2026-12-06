@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import mimetypes
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 
-from studio_core.core.config import resolve_storage_path
+from studio_core.core.config import APP_CONFIG
+from studio_core.services.secure_media_stream import secure_storage_file_response
 
 from studio_core.services.asset_registry_service import (
     build_context_asset_manifest,
@@ -114,29 +115,24 @@ _PUBLIC_FILE_EXTENSIONS = {
 
 
 @router.get("/assets/{asset_id}/file")
-def public_asset_file(asset_id: str) -> FileResponse:
+def public_asset_file(asset_id: str) -> StreamingResponse:
     asset = get_asset_by_id(asset_id)
     if not isinstance(asset, dict) or str(asset.get("status", "")).lower() != "published":
         raise HTTPException(status_code=404, detail="Asset público não encontrado.")
 
     relative_path = str(asset.get("storage_path", "")).strip()
-    if not relative_path:
-        raise HTTPException(status_code=404, detail="Asset público não encontrado.")
-    try:
-        file_path = resolve_storage_path(relative_path)
-    except (OSError, ValueError):
-        raise HTTPException(status_code=404, detail="Asset público não encontrado.") from None
-
-    if file_path.suffix.lower() not in _PUBLIC_FILE_EXTENSIONS or not file_path.is_file():
+    if not relative_path or PurePosixPath(relative_path).suffix.lower() not in _PUBLIC_FILE_EXTENSIONS:
         raise HTTPException(status_code=404, detail="Asset público não encontrado.")
 
-    media_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+    filename = PurePosixPath(relative_path).name
+    media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
     inline = media_type.startswith(("image/", "audio/", "video/"))
-    safe_name = "".join(char for char in file_path.name if char.isalnum() or char in "._-") or "media"
+    safe_name = "".join(char for char in filename if char.isalnum() or char in "._-") or "media"
     disposition = "inline" if inline else "attachment"
-    return FileResponse(
-        file_path,
+    return secure_storage_file_response(
+        relative_path,
         media_type=media_type,
+        storage_root=APP_CONFIG.storage_root,
         headers={
             "Cache-Control": "public, max-age=300",
             "X-Content-Type-Options": "nosniff",
