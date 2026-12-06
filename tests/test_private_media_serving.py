@@ -322,6 +322,41 @@ class PrivateMediaServingTests(unittest.TestCase):
             self.assertIn("public", allowed.headers["cache-control"])
 
 
+    def test_project_media_schema_rejects_arbitrary_recursive_path_keys(self):
+        project = {
+            "id": "project-1",
+            "cover_image": "covers/front.png",
+            "story": {"pages": [{"illustration_path": "illustrations/page-1.png"}]},
+            "outputs": {"video": {"pt-PT": {"file_path": "videos/final.mp4"}}},
+            "metadata": {
+                "untrusted": {
+                    "file_path": "private/secrets.json",
+                    "illustration_path": "private/hidden.png",
+                }
+            },
+            "unrelated": [{"thumbnail_path": "private/thumb.png"}],
+        }
+        paths = project_media._project_media_paths(project)
+        self.assertEqual(paths, {
+            "covers/front.png",
+            "illustrations/page-1.png",
+            "videos/final.mp4",
+        })
+
+    def test_public_asset_http_endpoint_rejects_all_non_published_states(self):
+        for state in ("draft", "approved", "archived"):
+            with self.subTest(status=state), patch.object(
+                public_assets,
+                "get_asset_by_id",
+                return_value={
+                    "asset_id": f"asset-{state}",
+                    "status": state,
+                    "storage_path": "covers/cover.png",
+                },
+            ):
+                response = self.client.get(f"/api/public/assets/asset-{state}/file")
+                self.assertEqual(response.status_code, 404)
+
     def test_asset_upload_signature_validator_rejects_mismatched_and_accepts_known_signatures(self):
         valid_headers = {
             ".png": b"\x89PNG\r\n\x1a\n",
