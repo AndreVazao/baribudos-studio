@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import mimetypes
 import os
-import re
 import stat
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Iterator
@@ -25,7 +24,7 @@ def _validated_parts(relative_path: str) -> tuple[str, ...]:
     parts = tuple(raw.split("/"))
     if not parts or any(part in {"", ".", ".."} for part in parts):
         raise HTTPException(status_code=404, detail="Ficheiro não encontrado.")
-    if any(re.search(r"[\\x00-\\x1f]", part) for part in parts):
+    if any(any(ord(character) < 32 for character in part) for part in parts):
         raise HTTPException(status_code=404, detail="Ficheiro não encontrado.")
     return parts
 
