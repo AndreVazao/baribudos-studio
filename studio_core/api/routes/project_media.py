@@ -5,11 +5,12 @@ import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 
-from studio_core.core.config import APP_CONFIG, resolve_storage_path
+from studio_core.core.config import APP_CONFIG
 from studio_core.core.storage import read_json
 from studio_core.services.project_route_auth import require_project_path_access
+from studio_core.services.secure_media_stream import secure_storage_file_response
 
 router = APIRouter(prefix="/projects", tags=["project-media"])
 
@@ -43,35 +44,69 @@ def _relative_storage_path(value: object) -> str | None:
     return "/".join(parts)
 
 
-_MEDIA_PATH_KEYS = {
-    "file_path", "storage_path", "cover_image", "illustration_path",
-    "badge_file_path", "thumbnail_path", "preview_path",
-}
+def _add_media_path(paths: set[str], value: object) -> None:
+    if isinstance(value, str):
+        normalized = _relative_storage_path(value)
+        if normalized:
+            paths.add(normalized)
+
+
+def _add_localized_file_paths(paths: set[str], value: object) -> None:
+    if not isinstance(value, dict):
+        return
+    for localized in value.values():
+        if isinstance(localized, dict):
+            _add_media_path(paths, localized.get("file_path"))
 
 
 def _project_media_paths(project: dict) -> set[str]:
+    """Collect only media paths emitted by known, versioned project producers."""
     paths: set[str] = set()
+    _add_media_path(paths, project.get("cover_image"))
+    _add_media_path(paths, project.get("illustration_path"))
 
-    def visit(value):
-        if isinstance(value, dict):
-            for key, child in value.items():
-                if key in _MEDIA_PATH_KEYS and isinstance(child, str):
-                    normalized = _relative_storage_path(child)
-                    if normalized:
-                        paths.add(normalized)
-                else:
-                    visit(child)
-        elif isinstance(value, (list, tuple)):
-            for child in value:
-                visit(child)
+    story = project.get("story")
+    if isinstance(story, dict):
+        pages = story.get("pages")
+        if isinstance(pages, list):
+            for page in pages:
+                if isinstance(page, dict):
+                    _add_media_path(paths, page.get("illustration_path"))
 
-    visit(project)
+    story_layout = project.get("story_layout")
+    if isinstance(story_layout, dict):
+        pages = story_layout.get("pages")
+        if isinstance(pages, list):
+            for page in pages:
+                if isinstance(page, dict):
+                    _add_media_path(paths, page.get("illustration_path"))
+
+    outputs = project.get("outputs")
+    if isinstance(outputs, dict):
+        covers = outputs.get("covers")
+        if isinstance(covers, dict):
+            _add_media_path(paths, covers.get("file_path"))
+        for output_key in ("epub", "audiobook", "video", "epub_editorial"):
+            _add_localized_file_paths(paths, outputs.get(output_key))
+        final_video = outputs.get("final_video")
+        if isinstance(final_video, dict):
+            _add_media_path(paths, final_video.get("file_path"))
+
+    storyboard = project.get("video_storyboard_package")
+    if isinstance(storyboard, dict):
+        slides = storyboard.get("slides")
+        if isinstance(slides, list):
+            for slide in slides:
+                if isinstance(slide, dict):
+                    _add_media_path(paths, slide.get("image_path"))
+
     return paths
 
-def _resolve_project_media(project_id: str, requested_path: str) -> Path:
+
+def _resolve_project_media(project_id: str, requested_path: str) -> str:
     projects = read_json("data/projects.json", [])
     project = next(
-        (item for item in projects if str(item.get("id", "")).strip() == project_id),
+        (item for item in projects if isinstance(item, dict) and str(item.get("id", "")).strip() == project_id),
         None,
     )
     if not isinstance(project, dict):
@@ -81,19 +116,9 @@ def _resolve_project_media(project_id: str, requested_path: str) -> Path:
     if not normalized or normalized not in _project_media_paths(project):
         raise HTTPException(status_code=404, detail="Ficheiro não associado ao projeto.")
 
-    if Path(normalized).suffix.lower() not in _ALLOWED_EXTENSIONS:
+    if PurePosixPath(normalized).suffix.lower() not in _ALLOWED_EXTENSIONS:
         raise HTTPException(status_code=404, detail="Tipo de ficheiro não permitido.")
-
-    try:
-        resolved = resolve_storage_path(normalized)
-        storage_root = APP_CONFIG.storage_root.expanduser().resolve()
-        resolved.relative_to(storage_root)
-    except (OSError, ValueError):
-        raise HTTPException(status_code=404, detail="Ficheiro não encontrado.") from None
-
-    if not resolved.is_file():
-        raise HTTPException(status_code=404, detail="Ficheiro não encontrado.")
-    return resolved
+    return normalized
 
 
 @router.get("/{project_id}/media")
@@ -101,16 +126,17 @@ def get_project_media(
     project_id: str,
     path: str = Query(..., min_length=1, max_length=2048),
     principal=Depends(require_project_path_access),
-) -> FileResponse:
-    file_path = _resolve_project_media(project_id, path)
-    extension = file_path.suffix.lower()
-    media_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+) -> StreamingResponse:
+    relative_path = _resolve_project_media(project_id, path)
+    filename = PurePosixPath(relative_path).name
+    media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
     inline = media_type.startswith(("image/", "audio/", "video/"))
-    safe_name = "".join(char for char in file_path.name if char.isalnum() or char in "._-") or "media"
+    safe_name = "".join(char for char in filename if char.isalnum() or char in "._-") or "media"
     disposition = "inline" if inline else "attachment"
-    return FileResponse(
-        file_path,
+    return secure_storage_file_response(
+        relative_path,
         media_type=media_type,
+        storage_root=APP_CONFIG.storage_root,
         headers={
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
