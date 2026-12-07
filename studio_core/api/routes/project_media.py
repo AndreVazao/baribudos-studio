@@ -97,6 +97,9 @@ def _project_media_paths(project: dict) -> set[str]:
             _add_media_path(paths, covers.get("badge_file_path"))
         for output_key in ("epub", "audiobook", "video", "epub_editorial"):
             _add_localized_file_paths(paths, outputs.get(output_key))
+        guide = outputs.get("guide")
+        if isinstance(guide, dict):
+            _add_media_path(paths, guide.get("file_path"))
         final_video = outputs.get("final_video")
         if isinstance(final_video, dict):
             _add_media_path(paths, final_video.get("file_path"))
