@@ -327,7 +327,19 @@ class PrivateMediaServingTests(unittest.TestCase):
             "id": "project-1",
             "cover_image": "covers/front.png",
             "story": {"pages": [{"illustration_path": "illustrations/page-1.png"}]},
-            "outputs": {"video": {"pt-PT": {"file_path": "videos/final.mp4"}}},
+            "illustration_pipeline": {
+                "frames": [
+                    {"image_path": "illustrations/generated-frame-1.png"},
+                    {"image_path": ""},
+                ]
+            },
+            "outputs": {
+                "covers": {
+                    "file_path": "covers/front-export.png",
+                    "badge_file_path": "covers/front-badge.png",
+                },
+                "video": {"pt-PT": {"file_path": "videos/final.mp4"}},
+            },
             "metadata": {
                 "untrusted": {
                     "file_path": "private/secrets.json",
@@ -340,6 +352,9 @@ class PrivateMediaServingTests(unittest.TestCase):
         self.assertEqual(paths, {
             "covers/front.png",
             "illustrations/page-1.png",
+            "illustrations/generated-frame-1.png",
+            "covers/front-export.png",
+            "covers/front-badge.png",
             "videos/final.mp4",
         })
 
