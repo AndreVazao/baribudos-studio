@@ -4,7 +4,7 @@ import mimetypes
 import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from studio_core.core.config import APP_CONFIG
@@ -136,6 +136,7 @@ def _resolve_project_media(project_id: str, requested_path: str) -> str:
 @router.get("/{project_id}/media")
 def get_project_media(
     project_id: str,
+    request: Request,
     path: str = Query(..., min_length=1, max_length=2048),
     principal=Depends(require_project_path_access),
 ) -> StreamingResponse:
@@ -149,6 +150,7 @@ def get_project_media(
         relative_path,
         media_type=media_type,
         storage_root=APP_CONFIG.storage_root,
+        range_header=request.headers.get("range"),
         headers={
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
