@@ -686,3 +686,20 @@ A declaração final exige evidência de todos os pontos:
 - CI do #101 foi reiniciada e está queued. Confirmar explicitamente que o job Windows executa o step `Test asset registry atomic writes and Windows process lock`, depois aguardar Tauri check.
 - #100 CI verde: backend/frontend/Tauri Windows concluídos success no head reconciliado.
 - Website #56 CI ainda in_progress após corrigir assertion do webhook recovery; aguardamos novo resultado.
+
+
+### 7 dez 2026 — open-handle media serving: CI final e gates Windows
+
+- Studio PR #105, head `ed52df4679c77f2aeb834d2ce4b71a8ebb1f8c3c`: Studio CI run `47640819677` terminou `success` nos três jobs:
+  - `backend-validate`: compile/import, suite backend + FFmpeg, inventário de rotas e manifestos concluídos.
+  - `frontend-build`: bearer-session contract tests e build concluídos.
+  - `tauri-windows-check`: build frontend Tauri e verificação Rust/credential vault concluídos.
+- No mesmo SHA, Story Production Cloud Validation run `47640819633` e Distribution Hub V6 Smoke run `47640819641` concluíram `success`.
+- Backend reportou 217 testes passados. Isto valida a implementação POSIX e os contratos de build; **não valida serving de media no Windows**.
+- `secure_media_stream.py` usa POSIX dir-fd traversal com `O_DIRECTORY`/`O_NOFOLLOW`, abre o ficheiro final uma única vez e transmite o mesmo descriptor. Testes cobrem substituição de symlink do ficheiro, substituição de diretório pai, symlink pré-existente, traversal e ficheiros não regulares.
+- Windows continua deliberadamente fail-closed. O job Tauri Windows valida compilação desktop/credential vault, não executa nem certifica o backend Python media-serving no Windows.
+- A implementação Windows fica como gate P0 para release cross-platform. Não usar `Path.resolve/is_file/lstat` seguido de open como substituto. Exigir abertura relativa a handle de diretório (ou mecanismo nativo equivalente com garantias documentadas contra reparse points), verificação de tipo/atributos do handle final, streaming do handle já aberto e testes de race executados num runner Windows real.
+- Antes de declarar o schema explícito concluído, inventariar produtores de media atuais e legados e testar fixtures representativas de projetos antigos. A allowlist atual não deve ser alargada por descoberta recursiva arbitrária.
+- Permanecem pendentes: revisão independente de segurança, testes HTTP de todos os manifests/contextos, playback funcional de media em runtime suportado e verificação de headers/range/abort em clientes reais.
+- Website PR #57 permanece Draft; CI do head `5d7dd01317078e462ee64afd3bdf594960e443c9` passou (Website CI run `47513106090`, Repository Visibility Only run `47513106134`). Sandbox e revisão funcional independente continuam pendentes; não foram usados credentials/provider calls.
+- Nenhuma PR foi integrada. Sem deploy, migrações, produção, alteração de secrets, pagamentos reais ou Sandbox.
