@@ -40,7 +40,7 @@ def _open_beneath_posix(storage_root: Path, parts: tuple[str, ...]) -> tuple[int
     if os.name != "posix":
         raise HTTPException(status_code=404, detail="Entrega segura indisponível nesta plataforma.")
     required = ("O_DIRECTORY", "O_NOFOLLOW", "O_CLOEXEC")
-    if any(not hasattr(os, flag) for flag in required) or os.open not in os.supports_dir_fd:
+    if any(not hasattr(os, flag) for flag in required) or not hasattr(os, "pread") or os.open not in os.supports_dir_fd:
         raise HTTPException(status_code=404, detail="Entrega segura indisponível nesta plataforma.")
 
     flags_dir = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -114,7 +114,11 @@ def secure_storage_file_response(
     resolved_media_type = media_type or mimetypes.guess_type(parts[-1])[0] or "application/octet-stream"
     response_headers = dict(headers or {})
     response_headers["Accept-Ranges"] = "bytes"
-    byte_range = _single_byte_range(range_header, metadata.st_size)
+    try:
+        byte_range = _single_byte_range(range_header, metadata.st_size)
+    except HTTPException:
+        os.close(file_fd)
+        raise
     if byte_range is None:
         start, end = 0, metadata.st_size - 1
         status_code = 200
