@@ -339,6 +339,7 @@ class PrivateMediaServingTests(unittest.TestCase):
                     "badge_file_path": "covers/front-badge.png",
                 },
                 "video": {"pt-PT": {"file_path": "videos/final.mp4"}},
+                "guide": {"file_path": "guides/parents-guide.md"},
             },
             "metadata": {
                 "untrusted": {
@@ -356,6 +357,7 @@ class PrivateMediaServingTests(unittest.TestCase):
             "covers/front-export.png",
             "covers/front-badge.png",
             "videos/final.mp4",
+            "guides/parents-guide.md",
         })
 
     def test_public_asset_http_endpoint_rejects_all_non_published_states(self):
