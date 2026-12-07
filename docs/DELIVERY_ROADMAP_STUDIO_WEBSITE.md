@@ -703,3 +703,20 @@ A declaração final exige evidência de todos os pontos:
 - Permanecem pendentes: revisão independente de segurança, testes HTTP de todos os manifests/contextos, playback funcional de media em runtime suportado e verificação de headers/range/abort em clientes reais.
 - Website PR #57 permanece Draft; CI do head `5d7dd01317078e462ee64afd3bdf594960e443c9` passou (Website CI run `47513106090`, Repository Visibility Only run `47513106134`). Sandbox e revisão funcional independente continuam pendentes; não foram usados credentials/provider calls.
 - Nenhuma PR foi integrada. Sem deploy, migrações, produção, alteração de secrets, pagamentos reais ou Sandbox.
+
+
+### 7 dez 2026 — auditoria de produtores e validação final da PR #105
+
+- Studio PR #105 head atual: `1e7f21d72e121c4167161ad2723934ddf5d3ebcd`, Draft/open.
+- Studio CI run `47803053386`: três jobs concluídos com sucesso — backend-validate, frontend-build e tauri-windows-check.
+- Story Production Cloud Validation run `47803053143`: success.
+- Distribution Hub V6 Smoke run `47803053136`: success.
+- Backend log no head intermédio da mesma sequência confirmou `Ran 217 tests ... OK`, incluindo os cinco testes de race/open-handle. O head final acrescentou testes de autorização de media gerada e download de guia Markdown; CI final passou nos três jobs.
+- Auditoria aos produtores do repositório encontrou paths que a allowlist anterior não servia: `illustration_pipeline.frames[].image_path`, `outputs.covers.badge_file_path` e `outputs.guide.file_path`. Os três campos foram acrescentados explicitamente e cobertos por regressões. A extensão Markdown foi adicionada à allowlist de media; guia é entregue como attachment autenticado.
+- A documentação da PR #105 foi atualizada com estes campos e com o estado de CI final.
+- Windows continua fail-closed no Python media serving. O sucesso de `tauri-windows-check` é apenas compilação/verificação desktop, não prova de serving seguro no Windows. Native handle traversal e race tests num runner Windows permanecem P0 para release Windows.
+- Ainda pendente: inventário sistemático de todos os produtores e formatos legados, testes HTTP de manifests restantes, Range/abort/playback no runtime suportado e revisão independente de segurança. Não alargar schema por recursão arbitrária.
+- Website PR #56 mantém head `fa8449c9676c36bfee090c2c19abc8d986e3e233`, Draft/open; Website CI run `47377463689` e visibility run `47377463684` success.
+- Website PR #57 mantém head `5d7dd01317078e462ee64afd3bdf594960e443c9`, Draft/open; Website CI run `47513106090` e visibility run `47513106134` success.
+- #56 e #57 continuam dependentes da cadeia PayPal e de validação de produção controlada. Não executar Sandbox sem autorização; não há pagamentos reais.
+- Nenhuma PR integrada. Sem deploy, migrações, produção, alteração de secrets ou operações financeiras.
