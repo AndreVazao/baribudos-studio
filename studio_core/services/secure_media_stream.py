@@ -74,18 +74,56 @@ def _open_beneath_posix(storage_root: Path, parts: tuple[str, ...]) -> tuple[int
             os.close(current_fd)
 
 
+def _single_byte_range(value: str | None, size: int) -> tuple[int, int] | None:
+    if not value:
+        return None
+    if not value.startswith("bytes=") or "," in value:
+        return None
+    spec = value[6:].strip()
+    if "-" not in spec:
+        raise HTTPException(status_code=416, detail="Intervalo de bytes inválido.", headers={"Content-Range": f"bytes */{size}"})
+    first, last = spec.split("-", 1)
+    try:
+        if not first:
+            suffix = int(last)
+            if suffix <= 0 or size <= 0:
+                raise ValueError
+            start = max(0, size - suffix)
+            end = size - 1
+        else:
+            start = int(first)
+            end = size - 1 if not last else int(last)
+            if start < 0 or start >= size or end < start:
+                raise ValueError
+            end = min(end, size - 1)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=416, detail="Intervalo de bytes inválido.", headers={"Content-Range": f"bytes */{size}"}) from None
+    return start, end
+
+
 def secure_storage_file_response(
     relative_path: str,
     *,
     media_type: str | None = None,
     headers: dict[str, str] | None = None,
     storage_root: Path,
+    range_header: str | None = None,
 ) -> StreamingResponse:
     parts = _validated_parts(relative_path)
     file_fd, metadata = _open_beneath_posix(storage_root, parts)
     resolved_media_type = media_type or mimetypes.guess_type(parts[-1])[0] or "application/octet-stream"
     response_headers = dict(headers or {})
-    response_headers["Content-Length"] = str(metadata.st_size)
+    response_headers["Accept-Ranges"] = "bytes"
+    byte_range = _single_byte_range(range_header, metadata.st_size)
+    if byte_range is None:
+        start, end = 0, metadata.st_size - 1
+        status_code = 200
+    else:
+        start, end = byte_range
+        status_code = 206
+        response_headers["Content-Range"] = f"bytes {start}-{end}/{metadata.st_size}"
+    content_length = max(0, end - start + 1)
+    response_headers["Content-Length"] = str(content_length)
 
     closed = False
 
@@ -100,16 +138,22 @@ def secure_storage_file_response(
 
     def stream() -> Iterator[bytes]:
         try:
-            while True:
-                chunk = os.read(file_fd, _STORAGE_CHUNK_BYTES)
+            remaining = content_length
+            offset = start
+            while remaining > 0:
+                chunk_size = min(_STORAGE_CHUNK_BYTES, remaining)
+                chunk = os.pread(file_fd, chunk_size, offset)
                 if not chunk:
                     break
                 yield chunk
+                offset += len(chunk)
+                remaining -= len(chunk)
         finally:
             close_once()
 
     return StreamingResponse(
         stream(),
+        status_code=status_code,
         media_type=resolved_media_type,
         headers=response_headers,
         background=BackgroundTask(close_once),
