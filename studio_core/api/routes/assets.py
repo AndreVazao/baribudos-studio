@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from studio_core.core.config import APP_CONFIG, resolve_storage_path
@@ -198,6 +198,7 @@ def get_registered_asset(asset_id: str, principal: AuthenticatedPrincipal = Depe
 @router.get("/{asset_id}/file")
 def get_registered_asset_file(
     asset_id: str,
+    request: Request,
     principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor")),
 ) -> StreamingResponse:
     asset = get_asset_by_id(asset_id)
@@ -224,6 +225,7 @@ def get_registered_asset_file(
         relative_path,
         media_type=media_type,
         storage_root=APP_CONFIG.storage_root,
+        range_header=request.headers.get("range"),
         headers={
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
