@@ -94,6 +94,48 @@ class SecureMediaStreamTests(unittest.TestCase):
                     with self.assertRaises(HTTPException):
                         secure_storage_file_response(unsafe, storage_root=root)
 
+    def test_streams_single_byte_range_from_same_open_descriptor(self):
+        if os.name != "posix" or not hasattr(os, "pread"):
+            self.skipTest("POSIX pread required")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "video.mp4").write_bytes(b"0123456789")
+            response = secure_storage_file_response(
+                "video.mp4", storage_root=root, media_type="video/mp4",
+                range_header="bytes=3-6",
+            )
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.headers["accept-ranges"], "bytes")
+            self.assertEqual(response.headers["content-range"], "bytes 3-6/10")
+            self.assertEqual(response.headers["content-length"], "4")
+            self.assertEqual(self._consume(response), b"3456")
+
+    def test_streams_suffix_byte_range(self):
+        if os.name != "posix" or not hasattr(os, "pread"):
+            self.skipTest("POSIX pread required")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "audio.mp3").write_bytes(b"abcdefghij")
+            response = secure_storage_file_response(
+                "audio.mp3", storage_root=root, range_header="bytes=-3",
+            )
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.headers["content-range"], "bytes 7-9/10")
+            self.assertEqual(self._consume(response), b"hij")
+
+    def test_rejects_unsatisfiable_byte_range(self):
+        if os.name != "posix" or not hasattr(os, "pread"):
+            self.skipTest("POSIX pread required")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "video.mp4").write_bytes(b"short")
+            with self.assertRaises(HTTPException) as raised:
+                secure_storage_file_response(
+                    "video.mp4", storage_root=root, range_header="bytes=99-100",
+                )
+            self.assertEqual(raised.exception.status_code, 416)
+            self.assertEqual(raised.exception.headers["Content-Range"], "bytes */5")
+
     def test_fails_closed_on_windows_until_native_handle_traversal_exists(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
