@@ -16,7 +16,7 @@ router = APIRouter(prefix="/projects", tags=["project-media"])
 
 _ALLOWED_EXTENSIONS = {
     ".avif", ".epub", ".gif", ".jpeg", ".jpg", ".m4a", ".m4v",
-    ".mkv", ".mov", ".mp3", ".mp4", ".ogg", ".pdf", ".png",
+    ".md", ".mkv", ".mov", ".mp3", ".mp4", ".ogg", ".pdf", ".png",
     ".wav", ".webm", ".webp",
 }
 
