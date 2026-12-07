@@ -73,6 +73,14 @@ def _project_media_paths(project: dict) -> set[str]:
                 if isinstance(page, dict):
                     _add_media_path(paths, page.get("illustration_path"))
 
+    illustration_pipeline = project.get("illustration_pipeline")
+    if isinstance(illustration_pipeline, dict):
+        frames = illustration_pipeline.get("frames")
+        if isinstance(frames, list):
+            for frame in frames:
+                if isinstance(frame, dict):
+                    _add_media_path(paths, frame.get("image_path"))
+
     story_layout = project.get("story_layout")
     if isinstance(story_layout, dict):
         pages = story_layout.get("pages")
@@ -86,6 +94,7 @@ def _project_media_paths(project: dict) -> set[str]:
         covers = outputs.get("covers")
         if isinstance(covers, dict):
             _add_media_path(paths, covers.get("file_path"))
+            _add_media_path(paths, covers.get("badge_file_path"))
         for output_key in ("epub", "audiobook", "video", "epub_editorial"):
             _add_localized_file_paths(paths, outputs.get(output_key))
         final_video = outputs.get("final_video")
