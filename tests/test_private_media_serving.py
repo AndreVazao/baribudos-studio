@@ -92,6 +92,28 @@ class PrivateMediaServingTests(unittest.TestCase):
         self.assertEqual(traversal.status_code, 404)
         self.assertEqual(unsupported.status_code, 404)
 
+    def test_project_media_allows_markdown_parent_guide_as_attachment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            guide_path = root / "guides" / "parents-guide.md"
+            guide_path.parent.mkdir(parents=True)
+            guide_path.write_text("# Guia para Pais", encoding="utf-8")
+            project = {
+                "id": "project-1",
+                "created_by": "editor-1",
+                "outputs": {"guide": {"file_path": "guides/parents-guide.md"}},
+            }
+            with patch.object(project_route_auth, "read_json", return_value=[project]), patch.object(
+                project_media, "read_json", return_value=[project]
+            ), patch.object(APP_CONFIG, "storage_root", root):
+                response = self.client.get(
+                    "/api/projects/project-1/media",
+                    params={"path": "guides/parents-guide.md"},
+                )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.text, "# Guia para Pais")
+            self.assertIn("attachment", response.headers["content-disposition"])
+
     def test_voice_library_api_never_returns_physical_storage_paths(self):
         sample = {
             "id": "voice-1",
