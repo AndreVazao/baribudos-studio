@@ -3,7 +3,7 @@ from __future__ import annotations
 import mimetypes
 from pathlib import Path, PurePosixPath
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from studio_core.core.config import APP_CONFIG
@@ -115,7 +115,7 @@ _PUBLIC_FILE_EXTENSIONS = {
 
 
 @router.get("/assets/{asset_id}/file")
-def public_asset_file(asset_id: str) -> StreamingResponse:
+def public_asset_file(asset_id: str, request: Request) -> StreamingResponse:
     asset = get_asset_by_id(asset_id)
     if not isinstance(asset, dict) or str(asset.get("status", "")).lower() != "published":
         raise HTTPException(status_code=404, detail="Asset público não encontrado.")
@@ -133,6 +133,7 @@ def public_asset_file(asset_id: str) -> StreamingResponse:
         relative_path,
         media_type=media_type,
         storage_root=APP_CONFIG.storage_root,
+        range_header=request.headers.get("range"),
         headers={
             "Cache-Control": "public, max-age=300",
             "X-Content-Type-Options": "nosniff",
