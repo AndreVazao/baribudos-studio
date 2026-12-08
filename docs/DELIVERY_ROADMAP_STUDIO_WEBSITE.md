@@ -738,3 +738,16 @@ A declaração final exige evidência de todos os pontos:
 - **Gates de verificação ainda ativos:** testes HTTP de Range/headers/abort nas três rotas, playback real de media, multi-range documentado/testado, fixtures de projetos legados, revisão independente de segurança e confirmação de que o produtor de cada artefacto escreve no schema esperado.
 - Website #56/#57 continuam fora do âmbito desta alteração e mantêm os gates Sandbox/reconciliação já documentados. Não houve Sandbox, pagamentos, deploy, migrações, secrets ou alterações de produção.
 - Nenhuma PR integrada; #105 permanece Draft.
+
+
+
+### 8 dez 2026 — testes HTTP de Range nos três endpoints
+
+- Após a revisão identificar que os testes Range estavam apenas ao nível do serviço, foram acrescentados três testes de integração HTTP em `tests/test_private_media_serving.py`:
+  - project media: `Range: bytes=2-5` → 206, body e Content-Range verificados;
+  - private asset: `Range: bytes=3-6` → 206, body e Content-Range verificados;
+  - public published asset: suffix range `bytes=-3` → 206, body e Content-Range verificados.
+- Commit de testes: `8c45dc7ab4e0879516624a9c0909a45e8bd06460`.
+- A descrição da PR #105 foi atualizada para distinguir os checks verdes do head anterior dos checks ainda pendentes no novo head.
+- CI no head dos testes foi criada e está pendente; só marcar estes testes como validados após backend, frontend, Tauri e os smoke workflows aplicáveis terminarem.
+- Continuam ativos os gates Windows fail-closed, abort/playback real, multi-range, fixtures legadas e revisão independente.
