@@ -531,5 +531,80 @@ class PrivateMediaServingTests(unittest.TestCase):
             self.assertNotIn(b"outside-public-image", response.content)
 
 
+    def test_project_media_http_byte_range(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            media = root / "outputs" / "story.mp4"
+            media.parent.mkdir(parents=True)
+            media.write_bytes(b"0123456789")
+            project = {
+                "id": "project-1",
+                "created_by": "editor-1",
+                "outputs": {"video": {"pt-PT": {"file_path": "outputs/story.mp4"}}},
+            }
+            with patch.object(project_route_auth, "read_json", return_value=[project]), patch.object(
+                project_media, "read_json", return_value=[project]
+            ), patch.object(APP_CONFIG, "storage_root", root):
+                response = self.client.get(
+                    "/api/projects/project-1/media",
+                    params={"path": "outputs/story.mp4"},
+                    headers={"Range": "bytes=2-5"},
+                )
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.content, b"2345")
+            self.assertEqual(response.headers["content-range"], "bytes 2-5/10")
+            self.assertEqual(response.headers["accept-ranges"], "bytes")
+
+    def test_private_asset_http_byte_range(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            media = root / "editorial" / "assets" / "saga-one" / "video" / "clip.mp4"
+            media.parent.mkdir(parents=True)
+            media.write_bytes(b"abcdefghij")
+            asset = {
+                "asset_id": "asset-private-range",
+                "project_id": "project-1",
+                "ip_slug": "saga-one",
+                "storage_path": "editorial/assets/saga-one/video/clip.mp4",
+                "status": "draft",
+            }
+            with patch.object(assets, "get_asset_by_id", return_value=asset), patch.object(
+                assets, "assert_project_access"
+            ), patch.object(assets, "assert_ip_read_access"), patch.object(
+                APP_CONFIG, "storage_root", root
+            ):
+                response = self.client.get(
+                    "/api/assets/asset-private-range/file",
+                    headers={"Range": "bytes=3-6"},
+                )
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.content, b"defg")
+            self.assertEqual(response.headers["content-range"], "bytes 3-6/10")
+            self.assertEqual(response.headers["accept-ranges"], "bytes")
+
+    def test_public_asset_http_byte_range(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            media = root / "published" / "audio.mp3"
+            media.parent.mkdir(parents=True)
+            media.write_bytes(b"0123456789")
+            asset = {
+                "asset_id": "asset-public-range",
+                "status": "published",
+                "storage_path": "published/audio.mp3",
+            }
+            with patch.object(public_assets, "get_asset_by_id", return_value=asset), patch.object(
+                APP_CONFIG, "storage_root", root
+            ):
+                response = self.client.get(
+                    "/api/public/assets/asset-public-range/file",
+                    headers={"Range": "bytes=-3"},
+                )
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.content, b"789")
+            self.assertEqual(response.headers["content-range"], "bytes 7-9/10")
+            self.assertEqual(response.headers["accept-ranges"], "bytes")
+
+
 if __name__ == "__main__":
     unittest.main()
