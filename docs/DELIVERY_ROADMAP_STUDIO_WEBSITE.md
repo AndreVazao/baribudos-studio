@@ -720,3 +720,21 @@ A declaração final exige evidência de todos os pontos:
 - Website PR #57 mantém head `5d7dd01317078e462ee64afd3bdf594960e443c9`, Draft/open; Website CI run `47513106090` e visibility run `47513106134` success.
 - #56 e #57 continuam dependentes da cadeia PayPal e de validação de produção controlada. Não executar Sandbox sem autorização; não há pagamentos reais.
 - Nenhuma PR integrada. Sem deploy, migrações, produção, alteração de secrets ou operações financeiras.
+
+
+
+### 8 dez 2026 — validação do byte-range e revisão da PR #105
+
+- Studio PR #105 mantém Draft/open, head `c5303d2cf8e26d09ea59085258de5bead7bf5cdb`; compare/mergeability atual reporta `mergeable=true`, mas isso não substitui os gates de release.
+- Studio CI run `47937078714`: `backend-validate`, `frontend-build` e `tauri-windows-check` concluídos `success`.
+- Story Production Cloud Validation run `47937078751`: `success`.
+- Distribution Hub V6 Smoke run `47937079019`: `success`.
+- Total de cinco jobs/workflows verificados no head exato: 5/5 success. Não foi inferida validação de media serving Python no Windows a partir do Tauri job.
+- Revisão do serviço confirmou que os testes dedicados verificam range normal (206), suffix range (206), range não satisfazível (416), streaming do descriptor já aberto após substituição por symlink, troca da pasta pai, rejeição de symlinks preexistentes, traversal e fail-closed no Windows.
+- Revisão dos três endpoints confirmou encaminhamento de `Request.headers["range"]` em project media, private asset e public asset; os três usam o serviço comum de descriptor aberto. A validação Range apresentada nesta PR é unitária ao serviço; ainda falta teste HTTP end-to-end nas três rotas e reprodução real em clientes de áudio/vídeo.
+- A implementação ignora multi-range e responde full 200; isto é comportamento deliberado documentado, mas deve ser coberto por teste e verificado com os clientes efetivamente suportados.
+- Schema de project media agora inclui frames de ilustração, cover badge e guia Markdown; a descoberta continua limitada a campos explícitos. Falta fixture matrix de projetos legados e inventário completo de produtores/formatos.
+- **Gates P0 para release Windows:** backend Python continua fail-closed; falta implementação nativa Windows com segurança contra reparse points, streaming do handle já aberto e testes de race num runner Windows real.
+- **Gates de verificação ainda ativos:** testes HTTP de Range/headers/abort nas três rotas, playback real de media, multi-range documentado/testado, fixtures de projetos legados, revisão independente de segurança e confirmação de que o produtor de cada artefacto escreve no schema esperado.
+- Website #56/#57 continuam fora do âmbito desta alteração e mantêm os gates Sandbox/reconciliação já documentados. Não houve Sandbox, pagamentos, deploy, migrações, secrets ou alterações de produção.
+- Nenhuma PR integrada; #105 permanece Draft.
