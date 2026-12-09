@@ -68,6 +68,25 @@ jobs:
       - name: Check Tauri desktop and OS credential vault
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
+  backend-media-windows-validate:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install focused media-serving test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi==0.115.0
+
+      - name: Validate Windows media-serving fail-closed behavior
+        run: python -m unittest discover -s tests -p "test_secure_media_stream.py" -v
+
   backend-validate:
     runs-on: ubuntu-latest
     steps:

@@ -686,3 +686,83 @@ A declaração final exige evidência de todos os pontos:
 - CI do #101 foi reiniciada e está queued. Confirmar explicitamente que o job Windows executa o step `Test asset registry atomic writes and Windows process lock`, depois aguardar Tauri check.
 - #100 CI verde: backend/frontend/Tauri Windows concluídos success no head reconciliado.
 - Website #56 CI ainda in_progress após corrigir assertion do webhook recovery; aguardamos novo resultado.
+
+
+### 7 dez 2026 — open-handle media serving: CI final e gates Windows
+
+- Studio PR #105, head `ed52df4679c77f2aeb834d2ce4b71a8ebb1f8c3c`: Studio CI run `47640819677` terminou `success` nos três jobs:
+  - `backend-validate`: compile/import, suite backend + FFmpeg, inventário de rotas e manifestos concluídos.
+  - `frontend-build`: bearer-session contract tests e build concluídos.
+  - `tauri-windows-check`: build frontend Tauri e verificação Rust/credential vault concluídos.
+- No mesmo SHA, Story Production Cloud Validation run `47640819633` e Distribution Hub V6 Smoke run `47640819641` concluíram `success`.
+- Backend reportou 217 testes passados. Isto valida a implementação POSIX e os contratos de build; **não valida serving de media no Windows**.
+- `secure_media_stream.py` usa POSIX dir-fd traversal com `O_DIRECTORY`/`O_NOFOLLOW`, abre o ficheiro final uma única vez e transmite o mesmo descriptor. Testes cobrem substituição de symlink do ficheiro, substituição de diretório pai, symlink pré-existente, traversal e ficheiros não regulares.
+- Windows continua deliberadamente fail-closed. O job Tauri Windows valida compilação desktop/credential vault, não executa nem certifica o backend Python media-serving no Windows.
+- A implementação Windows fica como gate P0 para release cross-platform. Não usar `Path.resolve/is_file/lstat` seguido de open como substituto. Exigir abertura relativa a handle de diretório (ou mecanismo nativo equivalente com garantias documentadas contra reparse points), verificação de tipo/atributos do handle final, streaming do handle já aberto e testes de race executados num runner Windows real.
+- Antes de declarar o schema explícito concluído, inventariar produtores de media atuais e legados e testar fixtures representativas de projetos antigos. A allowlist atual não deve ser alargada por descoberta recursiva arbitrária.
+- Permanecem pendentes: revisão independente de segurança, testes HTTP de todos os manifests/contextos, playback funcional de media em runtime suportado e verificação de headers/range/abort em clientes reais.
+- Website PR #57 permanece Draft; CI do head `5d7dd01317078e462ee64afd3bdf594960e443c9` passou (Website CI run `47513106090`, Repository Visibility Only run `47513106134`). Sandbox e revisão funcional independente continuam pendentes; não foram usados credentials/provider calls.
+- Nenhuma PR foi integrada. Sem deploy, migrações, produção, alteração de secrets, pagamentos reais ou Sandbox.
+
+
+### 7 dez 2026 — auditoria de produtores e validação final da PR #105
+
+- Studio PR #105 head atual: `1e7f21d72e121c4167161ad2723934ddf5d3ebcd`, Draft/open.
+- Studio CI run `47803053386`: três jobs concluídos com sucesso — backend-validate, frontend-build e tauri-windows-check.
+- Story Production Cloud Validation run `47803053143`: success.
+- Distribution Hub V6 Smoke run `47803053136`: success.
+- Backend log no head intermédio da mesma sequência confirmou `Ran 217 tests ... OK`, incluindo os cinco testes de race/open-handle. O head final acrescentou testes de autorização de media gerada e download de guia Markdown; CI final passou nos três jobs.
+- Auditoria aos produtores do repositório encontrou paths que a allowlist anterior não servia: `illustration_pipeline.frames[].image_path`, `outputs.covers.badge_file_path` e `outputs.guide.file_path`. Os três campos foram acrescentados explicitamente e cobertos por regressões. A extensão Markdown foi adicionada à allowlist de media; guia é entregue como attachment autenticado.
+- A documentação da PR #105 foi atualizada com estes campos e com o estado de CI final.
+- Windows continua fail-closed no Python media serving. O sucesso de `tauri-windows-check` é apenas compilação/verificação desktop, não prova de serving seguro no Windows. Native handle traversal e race tests num runner Windows permanecem P0 para release Windows.
+- Ainda pendente: inventário sistemático de todos os produtores e formatos legados, testes HTTP de manifests restantes, Range/abort/playback no runtime suportado e revisão independente de segurança. Não alargar schema por recursão arbitrária.
+- Website PR #56 mantém head `fa8449c9676c36bfee090c2c19abc8d986e3e233`, Draft/open; Website CI run `47377463689` e visibility run `47377463684` success.
+- Website PR #57 mantém head `5d7dd01317078e462ee64afd3bdf594960e443c9`, Draft/open; Website CI run `47513106090` e visibility run `47513106134` success.
+- #56 e #57 continuam dependentes da cadeia PayPal e de validação de produção controlada. Não executar Sandbox sem autorização; não há pagamentos reais.
+- Nenhuma PR integrada. Sem deploy, migrações, produção, alteração de secrets ou operações financeiras.
+
+
+
+### 8 dez 2026 — validação do byte-range e revisão da PR #105
+
+- Studio PR #105 mantém Draft/open, head `c5303d2cf8e26d09ea59085258de5bead7bf5cdb`; compare/mergeability atual reporta `mergeable=true`, mas isso não substitui os gates de release.
+- Studio CI run `47937078714`: `backend-validate`, `frontend-build` e `tauri-windows-check` concluídos `success`.
+- Story Production Cloud Validation run `47937078751`: `success`.
+- Distribution Hub V6 Smoke run `47937079019`: `success`.
+- Total de cinco jobs/workflows verificados no head exato: 5/5 success. Não foi inferida validação de media serving Python no Windows a partir do Tauri job.
+- Revisão do serviço confirmou que os testes dedicados verificam range normal (206), suffix range (206), range não satisfazível (416), streaming do descriptor já aberto após substituição por symlink, troca da pasta pai, rejeição de symlinks preexistentes, traversal e fail-closed no Windows.
+- Revisão dos três endpoints confirmou encaminhamento de `Request.headers["range"]` em project media, private asset e public asset; os três usam o serviço comum de descriptor aberto. A validação Range apresentada nesta PR é unitária ao serviço; ainda falta teste HTTP end-to-end nas três rotas e reprodução real em clientes de áudio/vídeo.
+- A implementação ignora multi-range e responde full 200; isto é comportamento deliberado documentado, mas deve ser coberto por teste e verificado com os clientes efetivamente suportados.
+- Schema de project media agora inclui frames de ilustração, cover badge e guia Markdown; a descoberta continua limitada a campos explícitos. Falta fixture matrix de projetos legados e inventário completo de produtores/formatos.
+- **Gates P0 para release Windows:** backend Python continua fail-closed; falta implementação nativa Windows com segurança contra reparse points, streaming do handle já aberto e testes de race num runner Windows real.
+- **Gates de verificação ainda ativos:** testes HTTP de Range/headers/abort nas três rotas, playback real de media, multi-range documentado/testado, fixtures de projetos legados, revisão independente de segurança e confirmação de que o produtor de cada artefacto escreve no schema esperado.
+- Website #56/#57 continuam fora do âmbito desta alteração e mantêm os gates Sandbox/reconciliação já documentados. Não houve Sandbox, pagamentos, deploy, migrações, secrets ou alterações de produção.
+- Nenhuma PR integrada; #105 permanece Draft.
+
+
+
+### 8 dez 2026 — testes HTTP de Range nos três endpoints
+
+- Após a revisão identificar que os testes Range estavam apenas ao nível do serviço, foram acrescentados três testes de integração HTTP em `tests/test_private_media_serving.py`:
+  - project media: `Range: bytes=2-5` → 206, body e Content-Range verificados;
+  - private asset: `Range: bytes=3-6` → 206, body e Content-Range verificados;
+  - public published asset: suffix range `bytes=-3` → 206, body e Content-Range verificados.
+- Commit de testes: `8c45dc7ab4e0879516624a9c0909a45e8bd06460`.
+- A descrição da PR #105 foi atualizada para distinguir os checks verdes do head anterior dos checks ainda pendentes no novo head.
+- CI no head dos testes foi criada e está pendente; só marcar estes testes como validados após backend, frontend, Tauri e os smoke workflows aplicáveis terminarem.
+- Continuam ativos os gates Windows fail-closed, abort/playback real, multi-range, fixtures legadas e revisão independente.
+
+
+
+### 9 dez 2026 — CI completa da PR #105 e auditoria de schema
+
+- Head validado: `a9550d61aa46391c384ac007e1c722cb00310e81`.
+- Studio CI run `48180251175`: concluída `success`; os quatro jobs `backend-validate`, `frontend-build`, `tauri-windows-check` e `backend-media-windows-validate` terminaram `success`.
+- Story Production Cloud Validation run `48180251176`: `success`.
+- Distribution Hub V6 Smoke run `48180251256`: `success`.
+- Total: 6/6 validações (quatro jobs Studio + dois workflows de smoke) confirmadas no head exato.
+- O job Python Windows executou os testes focados do serviço: 8 testes reportados, 2 executados com sucesso e 6 ignorados por dependerem de primitivas POSIX. O teste Windows específico confirmou fail-closed. Isto não implementa nem valida serving nativo Windows.
+- PR #105 permanece Draft/open, mergeable, sem merge.
+- A revisão do schema confirma os principais produtores conhecidos: `cover_image`, `illustration_path`, páginas da história/layout, frames de ilustração, outputs de capas/badges, EPUB, audiobook, vídeo, guia Markdown, final video e storyboard slides. A pesquisa por código ainda não constitui uma fixture matrix completa; manter pendente a validação de projetos legados e formatos reais.
+- Próximos gates: implementação nativa Windows com abertura relativa a handle e proteção contra reparse points; race tests Windows; cancelamento de streaming e playback real; fixtures legadas; revisão independente de segurança.
+- Não houve merge, deploy, migração, Sandbox, pagamento, alteração de secrets ou operação de produção.

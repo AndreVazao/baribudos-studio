@@ -5,10 +5,11 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import StreamingResponse
 
-from studio_core.core.config import resolve_storage_path
+from studio_core.core.config import APP_CONFIG, resolve_storage_path
+from studio_core.services.secure_media_stream import secure_storage_file_response
 from studio_core.services.asset_registry_service import (
     archive_asset,
     get_asset_by_id,
@@ -197,8 +198,9 @@ def get_registered_asset(asset_id: str, principal: AuthenticatedPrincipal = Depe
 @router.get("/{asset_id}/file")
 def get_registered_asset_file(
     asset_id: str,
+    request: Request,
     principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor")),
-) -> FileResponse:
+) -> StreamingResponse:
     asset = get_asset_by_id(asset_id)
     if not isinstance(asset, dict):
         raise HTTPException(status_code=404, detail="Asset não encontrado.")
@@ -206,32 +208,30 @@ def get_registered_asset_file(
     _assert_asset_access(asset, principal)
 
     relative_path = str(asset.get("storage_path", "")).strip()
-    try:
-        file_path = resolve_storage_path(relative_path)
-    except (OSError, ValueError):
-        raise HTTPException(status_code=404, detail="Asset não encontrado.") from None
-
     allowed_extensions = {
         ".avif", ".epub", ".gif", ".jpeg", ".jpg", ".m4a", ".mp3",
         ".mp4", ".ogg", ".pdf", ".png", ".wav", ".webm", ".webp",
     }
-    if file_path.suffix.lower() not in allowed_extensions or not file_path.is_file():
+    extension = Path(relative_path).suffix.lower()
+    if extension not in allowed_extensions:
         raise HTTPException(status_code=404, detail="Asset não encontrado.")
 
-    media_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
-    safe_name = "".join(char for char in file_path.name if char.isalnum() or char in "._-") or "asset"
+    filename = Path(relative_path).name
+    media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    safe_name = "".join(char for char in filename if char.isalnum() or char in "._-") or "asset"
     inline = media_type.startswith(("image/", "audio/", "video/"))
     disposition = "inline" if inline else "attachment"
-    return FileResponse(
-        file_path,
+    return secure_storage_file_response(
+        relative_path,
         media_type=media_type,
+        storage_root=APP_CONFIG.storage_root,
+        range_header=request.headers.get("range"),
         headers={
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": f'{disposition}; filename="{safe_name}"',
         },
     )
-
 
 @router.post("/register")
 def register_asset_record(payload: dict, principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor"))) -> dict:

@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+import mimetypes
+import os
+import stat
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Iterator
+
+from fastapi import HTTPException
+from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
+
+_STORAGE_CHUNK_BYTES = 1024 * 1024
+
+
+def _validated_parts(relative_path: str) -> tuple[str, ...]:
+    raw = str(relative_path or "").strip()
+    if not raw or "\x00" in raw or "\\" in raw:
+        raise HTTPException(status_code=404, detail="Ficheiro não encontrado.")
+    posix = PurePosixPath(raw)
+    windows = PureWindowsPath(raw)
+    if posix.is_absolute() or windows.is_absolute() or windows.drive or windows.root:
+        raise HTTPException(status_code=404, detail="Ficheiro não encontrado.")
+    parts = tuple(raw.split("/"))
+    if not parts or any(part in {"", ".", ".."} for part in parts):
+        raise HTTPException(status_code=404, detail="Ficheiro não encontrado.")
+    if any(any(ord(character) < 32 for character in part) for part in parts):
+        raise HTTPException(status_code=404, detail="Ficheiro não encontrado.")
+    return parts
+
+
+def _open_beneath_posix(storage_root: Path, parts: tuple[str, ...]) -> tuple[int, os.stat_result]:
+    """Open a regular file beneath a pinned root directory without following symlinks.
+
+    Every path component is opened relative to the already-open parent directory.
+    The returned descriptor is the exact object that will be streamed; no pathname
+    is reopened after authorization. Windows deliberately fails closed until an
+    equivalent handle-relative/reparse-point-safe implementation is available.
+    """
+    if os.name != "posix":
+        raise HTTPException(status_code=404, detail="Entrega segura indisponível nesta plataforma.")
+    required = ("O_DIRECTORY", "O_NOFOLLOW", "O_CLOEXEC")
+    if any(not hasattr(os, flag) for flag in required) or not hasattr(os, "pread") or os.open not in os.supports_dir_fd:
+        raise HTTPException(status_code=404, detail="Entrega segura indisponível nesta plataforma.")
+
+    flags_dir = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    flags_file = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | getattr(os, "O_NONBLOCK", 0)
+    current_fd: int | None = None
+    try:
+        # The configured root is trusted configuration. Resolve it once, then pin
+        # its final directory inode with O_NOFOLLOW before traversing user data.
+        root = Path(storage_root).expanduser().resolve(strict=True)
+        current_fd = os.open(str(root), flags_dir)
+        for component in parts[:-1]:
+            next_fd = os.open(component, flags_dir, dir_fd=current_fd)
+            os.close(current_fd)
+            current_fd = next_fd
+
+        file_fd = os.open(parts[-1], flags_file, dir_fd=current_fd)
+        os.close(current_fd)
+        current_fd = None
+
+        metadata = os.fstat(file_fd)
+        if not stat.S_ISREG(metadata.st_mode):
+            os.close(file_fd)
+            raise HTTPException(status_code=404, detail="Ficheiro não encontrado.")
+        return file_fd, metadata
+    except HTTPException:
+        raise
+    except (OSError, ValueError, TypeError):
+        raise HTTPException(status_code=404, detail="Ficheiro não encontrado.") from None
+    finally:
+        if current_fd is not None:
+            os.close(current_fd)
+
+
+def _single_byte_range(value: str | None, size: int) -> tuple[int, int] | None:
+    if not value:
+        return None
+    if not value.startswith("bytes=") or "," in value:
+        return None
+    spec = value[6:].strip()
+    if "-" not in spec:
+        raise HTTPException(status_code=416, detail="Intervalo de bytes inválido.", headers={"Content-Range": f"bytes */{size}"})
+    first, last = spec.split("-", 1)
+    try:
+        if not first:
+            suffix = int(last)
+            if suffix <= 0 or size <= 0:
+                raise ValueError
+            start = max(0, size - suffix)
+            end = size - 1
+        else:
+            start = int(first)
+            end = size - 1 if not last else int(last)
+            if start < 0 or start >= size or end < start:
+                raise ValueError
+            end = min(end, size - 1)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=416, detail="Intervalo de bytes inválido.", headers={"Content-Range": f"bytes */{size}"}) from None
+    return start, end
+
+
+def secure_storage_file_response(
+    relative_path: str,
+    *,
+    media_type: str | None = None,
+    headers: dict[str, str] | None = None,
+    storage_root: Path,
+    range_header: str | None = None,
+) -> StreamingResponse:
+    parts = _validated_parts(relative_path)
+    file_fd, metadata = _open_beneath_posix(storage_root, parts)
+    resolved_media_type = media_type or mimetypes.guess_type(parts[-1])[0] or "application/octet-stream"
+    response_headers = dict(headers or {})
+    response_headers["Accept-Ranges"] = "bytes"
+    try:
+        byte_range = _single_byte_range(range_header, metadata.st_size)
+    except HTTPException:
+        os.close(file_fd)
+        raise
+    if byte_range is None:
+        start, end = 0, metadata.st_size - 1
+        status_code = 200
+    else:
+        start, end = byte_range
+        status_code = 206
+        response_headers["Content-Range"] = f"bytes {start}-{end}/{metadata.st_size}"
+    content_length = max(0, end - start + 1)
+    response_headers["Content-Length"] = str(content_length)
+
+    closed = False
+
+    def close_once() -> None:
+        nonlocal closed
+        if not closed:
+            closed = True
+            try:
+                os.close(file_fd)
+            except OSError:
+                pass
+
+    def stream() -> Iterator[bytes]:
+        try:
+            remaining = content_length
+            offset = start
+            while remaining > 0:
+                chunk_size = min(_STORAGE_CHUNK_BYTES, remaining)
+                chunk = os.pread(file_fd, chunk_size, offset)
+                if not chunk:
+                    break
+                yield chunk
+                offset += len(chunk)
+                remaining -= len(chunk)
+        finally:
+            close_once()
+
+    return StreamingResponse(
+        stream(),
+        status_code=status_code,
+        media_type=resolved_media_type,
+        headers=response_headers,
+        background=BackgroundTask(close_once),
+    )
