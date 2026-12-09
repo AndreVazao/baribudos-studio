@@ -176,6 +176,35 @@ class SecureMediaStreamTests(unittest.TestCase):
             self.assertNotIn(b"REPLACEMENT-WINDOWS-SECRET", body)
 
     @unittest.skipUnless(os.name == "nt", "Windows native handle API required")
+    def test_windows_streams_byte_range_from_same_open_handle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "storage"
+            root.mkdir()
+            (root / "clip.mp4").write_bytes(b"0123456789")
+            response = secure_storage_file_response(
+                "clip.mp4", storage_root=root, range_header="bytes=3-6"
+            )
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.headers["content-range"], "bytes 3-6/10")
+            self.assertEqual(self._consume(response), b"3456")
+
+    @unittest.skipUnless(os.name == "nt", "Windows native handle API required")
+    def test_windows_rejects_directory_reparse_points(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "storage"
+            root.mkdir()
+            outside = Path(directory) / "outside"
+            outside.mkdir()
+            (outside / "secret.txt").write_text("secret", encoding="utf-8")
+            link = root / "linked-directory"
+            try:
+                os.symlink(outside, link, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Windows runner does not permit creating directory symlinks")
+            with self.assertRaises(HTTPException):
+                secure_storage_file_response("linked-directory/secret.txt", storage_root=root)
+
+    @unittest.skipUnless(os.name == "nt", "Windows native handle API required")
     def test_windows_rejects_file_reparse_points(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "storage"
