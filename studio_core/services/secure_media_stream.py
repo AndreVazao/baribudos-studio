@@ -161,6 +161,9 @@ def _open_beneath_windows(storage_root: Path, parts: tuple[str, ...]) -> tuple[i
     FILE_TYPE_DISK = 1
     INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
+    def handle_value(handle) -> int:
+        return int(handle if isinstance(handle, int) else handle.value)
+
     def attributes(handle: wintypes.HANDLE) -> int:
         info = FILE_ATTRIBUTE_TAG_INFO()
         if not get_info(handle, FILE_ATTRIBUTE_TAG_INFO_CLASS, ctypes.byref(info), ctypes.sizeof(info)):
@@ -201,7 +204,7 @@ def _open_beneath_windows(storage_root: Path, parts: tuple[str, ...]) -> tuple[i
             FILE_SHARE_ALL, None, OPEN_EXISTING,
             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None,
         )
-        if current == INVALID_HANDLE_VALUE:
+        if handle_value(current) == INVALID_HANDLE_VALUE:
             current = None
             raise OSError(ctypes.get_last_error(), "Could not open storage root")
         root_attributes = attributes(current)
@@ -226,7 +229,7 @@ def _open_beneath_windows(storage_root: Path, parts: tuple[str, ...]) -> tuple[i
             raise OSError("Final object is not a regular disk file")
 
         # open_osfhandle transfers ownership to the CRT descriptor.
-        descriptor = msvcrt.open_osfhandle(int(final_handle), os.O_RDONLY | os.O_BINARY)
+        descriptor = msvcrt.open_osfhandle(handle_value(final_handle), os.O_RDONLY | os.O_BINARY)
         final_handle = None
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode):
