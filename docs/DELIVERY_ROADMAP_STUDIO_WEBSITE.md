@@ -751,3 +751,18 @@ A declaração final exige evidência de todos os pontos:
 - A descrição da PR #105 foi atualizada para distinguir os checks verdes do head anterior dos checks ainda pendentes no novo head.
 - CI no head dos testes foi criada e está pendente; só marcar estes testes como validados após backend, frontend, Tauri e os smoke workflows aplicáveis terminarem.
 - Continuam ativos os gates Windows fail-closed, abort/playback real, multi-range, fixtures legadas e revisão independente.
+
+
+
+### 9 dez 2026 — CI completa da PR #105 e auditoria de schema
+
+- Head validado: `a9550d61aa46391c384ac007e1c722cb00310e81`.
+- Studio CI run `48180251175`: concluída `success`; os quatro jobs `backend-validate`, `frontend-build`, `tauri-windows-check` e `backend-media-windows-validate` terminaram `success`.
+- Story Production Cloud Validation run `48180251176`: `success`.
+- Distribution Hub V6 Smoke run `48180251256`: `success`.
+- Total: 6/6 validações (quatro jobs Studio + dois workflows de smoke) confirmadas no head exato.
+- O job Python Windows executou os testes focados do serviço: 8 testes reportados, 2 executados com sucesso e 6 ignorados por dependerem de primitivas POSIX. O teste Windows específico confirmou fail-closed. Isto não implementa nem valida serving nativo Windows.
+- PR #105 permanece Draft/open, mergeable, sem merge.
+- A revisão do schema confirma os principais produtores conhecidos: `cover_image`, `illustration_path`, páginas da história/layout, frames de ilustração, outputs de capas/badges, EPUB, audiobook, vídeo, guia Markdown, final video e storyboard slides. A pesquisa por código ainda não constitui uma fixture matrix completa; manter pendente a validação de projetos legados e formatos reais.
+- Próximos gates: implementação nativa Windows com abertura relativa a handle e proteção contra reparse points; race tests Windows; cancelamento de streaming e playback real; fixtures legadas; revisão independente de segurança.
+- Não houve merge, deploy, migração, Sandbox, pagamento, alteração de secrets ou operação de produção.
