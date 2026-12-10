@@ -136,13 +136,99 @@ class SecureMediaStreamTests(unittest.TestCase):
             self.assertEqual(raised.exception.status_code, 416)
             self.assertEqual(raised.exception.headers["Content-Range"], "bytes */5")
 
-    def test_fails_closed_on_windows_until_native_handle_traversal_exists(self):
+    @unittest.skipUnless(os.name == "nt", "Windows native handle API required")
+    def test_windows_streams_from_native_open_handle(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "safe.txt").write_text("safe", encoding="utf-8")
-            with patch("studio_core.services.secure_media_stream.os.name", "nt"):
-                with self.assertRaises(HTTPException):
-                    secure_storage_file_response("safe.txt", storage_root=root)
+            root = Path(directory) / "storage"
+            root.mkdir()
+            (root / "safe.txt").write_bytes(b"WINDOWS-HANDLE-CONTENT")
+            response = secure_storage_file_response("safe.txt", storage_root=root)
+            self.assertEqual(self._consume(response), b"WINDOWS-HANDLE-CONTENT")
+
+    @unittest.skipUnless(os.name == "nt", "Windows native handle API required")
+    def test_windows_streams_original_file_after_path_replacement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "storage"
+            root.mkdir()
+            target = root / "safe.txt"
+            target.write_bytes(b"ORIGINAL-WINDOWS-CONTENT")
+            response = secure_storage_file_response("safe.txt", storage_root=root)
+            target.rename(root / "old.txt")
+            target.write_bytes(b"REPLACEMENT-SECRET")
+            body = self._consume(response)
+            self.assertEqual(body, b"ORIGINAL-WINDOWS-CONTENT")
+            self.assertNotIn(b"REPLACEMENT-SECRET", body)
+
+    @unittest.skipUnless(os.name == "nt", "Windows native handle API required")
+    def test_windows_streams_original_file_after_parent_directory_replacement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "storage"
+            parent = root / "media"
+            parent.mkdir(parents=True)
+            target = parent / "clip.mp4"
+            target.write_bytes(b"ORIGINAL-WINDOWS-CLIP")
+            response = secure_storage_file_response("media/clip.mp4", storage_root=root)
+            replacement_succeeded = True
+            try:
+                parent.rename(root / "media-original")
+            except PermissionError:
+                # Windows may deny renaming a directory while a file opened
+                # beneath it is still live. That is a valid fail-safe outcome:
+                # the attacker cannot replace the pinned parent path.
+                replacement_succeeded = False
+            if replacement_succeeded:
+                parent.mkdir()
+                (parent / "clip.mp4").write_bytes(b"REPLACEMENT-WINDOWS-SECRET")
+            body = self._consume(response)
+            self.assertEqual(body, b"ORIGINAL-WINDOWS-CLIP")
+            self.assertNotIn(b"REPLACEMENT-WINDOWS-SECRET", body)
+            if not replacement_succeeded:
+                self.assertTrue(parent.is_dir())
+                self.assertEqual((parent / "clip.mp4").read_bytes(), b"ORIGINAL-WINDOWS-CLIP")
+
+    @unittest.skipUnless(os.name == "nt", "Windows native handle API required")
+    def test_windows_streams_byte_range_from_same_open_handle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "storage"
+            root.mkdir()
+            (root / "clip.mp4").write_bytes(b"0123456789")
+            response = secure_storage_file_response(
+                "clip.mp4", storage_root=root, range_header="bytes=3-6"
+            )
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.headers["content-range"], "bytes 3-6/10")
+            self.assertEqual(self._consume(response), b"3456")
+
+    @unittest.skipUnless(os.name == "nt", "Windows native handle API required")
+    def test_windows_rejects_directory_reparse_points(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "storage"
+            root.mkdir()
+            outside = Path(directory) / "outside"
+            outside.mkdir()
+            (outside / "secret.txt").write_text("secret", encoding="utf-8")
+            link = root / "linked-directory"
+            try:
+                os.symlink(outside, link, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Windows runner does not permit creating directory symlinks")
+            with self.assertRaises(HTTPException):
+                secure_storage_file_response("linked-directory/secret.txt", storage_root=root)
+
+    @unittest.skipUnless(os.name == "nt", "Windows native handle API required")
+    def test_windows_rejects_file_reparse_points(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "storage"
+            root.mkdir()
+            outside = Path(directory) / "outside.txt"
+            outside.write_text("secret", encoding="utf-8")
+            link = root / "link.txt"
+            try:
+                os.symlink(outside, link)
+            except (OSError, NotImplementedError):
+                self.skipTest("Windows runner does not permit creating file symlinks")
+            with self.assertRaises(HTTPException):
+                secure_storage_file_response("link.txt", storage_root=root)
 
 
 if __name__ == "__main__":
