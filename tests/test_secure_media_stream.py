@@ -168,12 +168,23 @@ class SecureMediaStreamTests(unittest.TestCase):
             target = parent / "clip.mp4"
             target.write_bytes(b"ORIGINAL-WINDOWS-CLIP")
             response = secure_storage_file_response("media/clip.mp4", storage_root=root)
-            parent.rename(root / "media-original")
-            parent.mkdir()
-            (parent / "clip.mp4").write_bytes(b"REPLACEMENT-WINDOWS-SECRET")
+            replacement_succeeded = True
+            try:
+                parent.rename(root / "media-original")
+            except PermissionError:
+                # Windows may deny renaming a directory while a file opened
+                # beneath it is still live. That is a valid fail-safe outcome:
+                # the attacker cannot replace the pinned parent path.
+                replacement_succeeded = False
+            if replacement_succeeded:
+                parent.mkdir()
+                (parent / "clip.mp4").write_bytes(b"REPLACEMENT-WINDOWS-SECRET")
             body = self._consume(response)
             self.assertEqual(body, b"ORIGINAL-WINDOWS-CLIP")
             self.assertNotIn(b"REPLACEMENT-WINDOWS-SECRET", body)
+            if not replacement_succeeded:
+                self.assertTrue(parent.is_dir())
+                self.assertEqual((parent / "clip.mp4").read_bytes(), b"ORIGINAL-WINDOWS-CLIP")
 
     @unittest.skipUnless(os.name == "nt", "Windows native handle API required")
     def test_windows_streams_byte_range_from_same_open_handle(self):
