@@ -166,7 +166,7 @@ def _persist_story_revisions(project: Dict[str, Any], story_variants: Dict[str, 
             raise ValueError(f"story_revision_missing_generated_content:{language}")
         snapshot = {
             key: value for key, value in story.items()
-            if key not in {"approved", "approval_state", "editorial_status"}
+            if key not in {"approved", "approval_state", "editorial_status", "status"}
         }
         previous = revisions.get(language, {})
         revision = append_story_revision(
