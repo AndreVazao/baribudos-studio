@@ -176,7 +176,7 @@ def _persist_story_revisions(project: Dict[str, Any], story_variants: Dict[str, 
             saga_id=saga_id,
             story_id=f"{project_id}:{language}",
             language=language,
-            prompt_version=f"baribudos-story-contract-v1:{story.get('generation_rework_mode', 'light_revision')}",
+            prompt_version=f"baribudos-story-contract-v1:{story.get('generation_rework_mode', 'preserve_format')}",
             provider=str(story.get("generation_provider") or "deterministic_prototype"),
             model=str(story.get("generation_model") or "template-v1"),
             parent_revision_id=(
@@ -191,7 +191,7 @@ def _persist_story_revisions(project: Dict[str, Any], story_variants: Dict[str, 
             "record_hash": revision["record_hash"],
             "created_at": revision["created_at"],
             "status": "needs_review",
-            "rework_mode": str(story.get("generation_rework_mode") or "light_revision"),
+            "rework_mode": str(story.get("generation_rework_mode") or "preserve_format"),
         }
     return revisions
 
