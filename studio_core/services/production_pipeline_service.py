@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 from uuid import uuid4
 
+from studio_core.core.config import APP_CONFIG
 from studio_core.core.models import now_iso
 from studio_core.core.storage import append_json_item, read_json, update_json_item
 from studio_core.services.audiobook_service import build_audiobook
@@ -12,6 +13,7 @@ from studio_core.services.ip_runtime_service import load_ip_runtime
 from studio_core.services.project_factory_engine import run_project_factory_engine
 from studio_core.services.saga_runtime_service import load_saga_runtime
 from studio_core.services.story_generation_engine import generate_canon_story
+from studio_core.services.story_revision_ledger_service import append_story_revision
 from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
 
 PROJECTS_FILE = "data/projects.json"
@@ -96,6 +98,7 @@ def _update_project_outputs(
     video: Dict[str, Any] | None = None,
     guide: Dict[str, Any] | None = None,
     production: Dict[str, Any] | None = None,
+    story_revisions: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     def updater(current: Dict[str, Any]) -> Dict[str, Any]:
         current_outputs = _safe_dict(current.get("outputs", {}))
@@ -113,6 +116,7 @@ def _update_project_outputs(
             **current,
             "story": story if story is not None else current.get("story", {}),
             "language_variants": language_variants if language_variants is not None else current.get("language_variants", {}),
+            "story_revisions": story_revisions if story_revisions is not None else current.get("story_revisions", {}),
             "editorial_status": (
                 str(story.get("editorial_status") or "draft")
                 if isinstance(story, dict) and story is not None
@@ -153,17 +157,51 @@ def _build_story_variants(runtime: Dict[str, Any], project: Dict[str, Any], payl
     return result
 
 
+def _persist_story_revisions(project: Dict[str, Any], story_variants: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    project_id = str(project.get("id", "")).strip()
+    saga_id = str(project.get("saga_slug", "baribudos")).strip() or "baribudos"
+    revisions = dict(project.get("story_revisions", {}) or {})
+    for language, story in story_variants.items():
+        if not isinstance(story, dict) or not story:
+            raise ValueError(f"story_revision_missing_generated_content:{language}")
+        snapshot = {
+            key: value for key, value in story.items()
+            if key not in {"approved", "approval_state", "editorial_status"}
+        }
+        previous = revisions.get(language, {})
+        revision = append_story_revision(
+            APP_CONFIG.storage_root,
+            story=snapshot,
+            project_id=project_id,
+            saga_id=saga_id,
+            story_id=f"{project_id}:{language}",
+            language=language,
+            prompt_version="baribudos-story-contract-v1",
+            provider=str(story.get("generation_provider") or "deterministic_prototype"),
+            model=str(story.get("generation_model") or "template-v1"),
+            parent_revision_id=(
+                str(previous.get("revision_id"))
+                if isinstance(previous, dict) and previous.get("revision_id") else None
+            ),
+            actor_id="system:generation",
+        )
+        revisions[language] = {
+            "revision_id": revision["revision_id"],
+            "content_sha256": revision["content_sha256"],
+            "record_hash": revision["record_hash"],
+            "created_at": revision["created_at"],
+            "status": "needs_review",
+        }
+    return revisions
+
+
 def _build_language_variants(story_variants: Dict[str, Dict[str, Any]], project_title: str) -> Dict[str, Any]:
     return {
         language: {
+            **story,
             "language": language,
             "title": str(story.get("title", project_title)).strip() or project_title,
-            "pages": _safe_list(story.get("pages", [])),
             "status": "generated",
-            "raw_text": str(story.get("raw_text", "")).strip(),
-            "protagonist": str(story.get("protagonist", "")).strip(),
-            "value_theme": str(story.get("value_theme", "")).strip(),
-            "final_phrase": str(story.get("final_phrase", "")).strip(),
         }
         for language, story in story_variants.items()
     }
@@ -288,6 +326,10 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
                     "creative_brief": payload.get("creative_brief") or payload.get("prompt") or payload.get("premise", ""),
                 },
             )
+            story_revisions = dict(project.get("story_revisions", {}) or {})
+            if bool(payload.get("createStory", True)):
+                story_revisions = _persist_story_revisions(project, _safe_dict(result.get("story_variants")))
+            result["story_revisions"] = story_revisions
             state = "story_ready" if bool(_safe_dict(result.get("summary")).get("media_blocked")) else "completed"
             _append_log(
                 logs,
@@ -298,22 +340,8 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
             _append_log(logs, "A gerar story variants para modo manual.")
             story_variants = _build_story_variants(runtime, project, payload)
             main_language = str(project.get("language") or runtime.get("default_language") or "pt-PT").strip() or "pt-PT"
-            project_editorially_approved = (
-                str(project.get("editorial_status", "")).strip().lower() == "approved"
-                or project.get("approved") is True
-            )
-            approval_by_language = {}
-            for language, story_value in story_variants.items():
-                story = _safe_dict(story_value)
-                has_version_approval = any(
-                    key in story for key in ("approved", "editorial_status", "approval_state")
-                )
-                approval_by_language[language] = (
-                    _is_explicitly_approved(story)
-                    if has_version_approval
-                    else bool(project_editorially_approved and language == main_language)
-                )
-            media_gate_open = bool(story_variants) and all(approval_by_language.values())
+            story_revisions = _persist_story_revisions(project, story_variants)
+            media_gate_open = False
             if media_gate_open:
                 result = _run_manual_outputs(runtime, project, story_variants, payload, logs)
                 state = "completed"
@@ -332,6 +360,7 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
                     "story": main_story,
                     "story_variants": story_variants,
                     "language_variants": language_variants,
+                    "story_revisions": story_revisions,
                     "cover": _safe_dict(current_outputs.get("covers", {})) or None,
                     "ebook": _safe_dict(current_outputs.get("epub", {})),
                     "audiobook": _safe_dict(current_outputs.get("audiobook", {})),
@@ -368,6 +397,7 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
             video=result.get("video"),
             guide=result.get("guide"),
             production=production_summary,
+            story_revisions=result.get("story_revisions"),
         )
 
         append_json_item(PRODUCTION_RUNS_FILE, {
