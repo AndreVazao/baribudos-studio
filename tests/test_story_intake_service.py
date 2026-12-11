@@ -65,6 +65,11 @@ class StoryIntakeExtractionTests(unittest.TestCase):
         self.assertIn("# A semente", markdown["extracted_text"])
         self.assertEqual(plain["word_count"], 2)
 
+    def test_rejects_binary_null_bytes_after_initial_text_window(self) -> None:
+        payload = b"A" * 9000 + b"\\x00" + b"B"
+        with self.assertRaisesRegex(intake.StoryIntakeError, "contains_binary_data"):
+            intake.extract_story_text("binary.txt", payload)
+
     def test_extracts_docx_paragraphs(self) -> None:
         result = intake.extract_story_text("historia.docx", _docx_bytes())
         self.assertIn("Roko encontrou uma semente.", result["extracted_text"])
