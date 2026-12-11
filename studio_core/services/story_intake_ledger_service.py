@@ -80,7 +80,7 @@ def append_story_intake_record(
         records = _read_records(root)
         if any(item.get("intake_id") == payload["intake_id"] for item in records):
             existing = next(item for item in records if item.get("intake_id") == payload["intake_id"])
-            return {key: value for key, value in existing.items() if key != "record_hash"}
+            return dict(existing)
         body = {
             "ledger_version": LEDGER_VERSION,
             "event_type": EVENT_TYPE,
@@ -114,7 +114,7 @@ def append_story_intake_record(
         finally:
             if descriptor is not None:
                 os.close(descriptor)
-    return {key: value for key, value in record.items() if key != "record_hash"}
+    return dict(record)
 
 
 def verify_story_intake_ledger(storage_root: str | os.PathLike[str]) -> Dict[str, Any]:
