@@ -67,6 +67,7 @@ def _build_story_variants(
             "value_theme": payload.get("value_theme", ""),
             "age_range": payload.get("age_range", ""),
             "creative_brief": payload.get("creative_brief") or payload.get("prompt") or payload.get("premise", ""),
+            "rework_mode": payload.get("rework_mode", "light_revision"),
         })
 
     return story_variants
