@@ -9,6 +9,8 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
+
+from studio_core.services.story_approval_ledger_service import is_story_revision_approved
 from uuid import uuid4, uuid5, NAMESPACE_URL
 
 BUNDLE_SIZE = 5
@@ -19,12 +21,25 @@ def _text(value: Any) -> str:
 
 
 def _approved(story: Dict[str, Any]) -> bool:
-    """Fail closed until an authenticated server-owned decision resolver exists.
+    """Resolve approval from the append-only server ledger, never project flags."""
+    content = story.get("story_content")
+    if not isinstance(content, dict):
+        return False
+    return is_story_revision_approved(
+        _storage_root_for_approval(),
+        revision_id=_text(story.get("revision_id")),
+        project_id=_text(story.get("project_id")),
+        saga_id=_text(story.get("saga_slug")),
+        language=_text(story.get("language")),
+        content_sha256=_text(story.get("content_sha256")),
+        current_story=content,
+    )
 
-    Project JSON and request payload fields are mutable client data. They must
-    never authorize a guide, volume, compilation, production job or release.
-    """
-    return False
+
+def _storage_root_for_approval() -> Path:
+    from studio_core.core.config import APP_CONFIG
+
+    return APP_CONFIG.storage_root
 
 
 def _identity(story: Dict[str, Any]) -> tuple[str, str, str]:
