@@ -12,6 +12,7 @@ from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.ebook_service import build_epub
 from studio_core.services.ip_runtime_service import load_ip_runtime
+from studio_core.services.story_approval_ledger_service import is_project_story_approved
 
 PROJECTS_FILE = "data/projects.json"
 
@@ -104,22 +105,7 @@ def export_epub_from_story(project_id: str, language: str = "") -> Dict[str, Any
     if not story or not _safe_list(story.get("pages", [])):
         raise ValueError("Sem story paginada para exportar.")
 
-    has_version_approval = any(
-        key in story for key in ("approved", "editorial_status", "approval_state")
-    )
-    version_approved = (
-        story.get("approved") is True
-        or _safe_text(story.get("editorial_status")).lower() == "approved"
-        or _safe_text(story.get("approval_state")).lower() == "approved"
-    )
-    project_approved = (
-        target_language == _safe_text(project.get("language"))
-        and (
-            project.get("approved") is True
-            or _safe_text(project.get("editorial_status")).lower() == "approved"
-        )
-    )
-    if not (version_approved if has_version_approval else project_approved):
+    if not is_project_story_approved(project, story, target_language):
         raise ValueError("Aprovação editorial explícita necessária antes de exportar EPUB.")
 
     saga_id = _safe_text(project.get("saga_slug")) or "baribudos"
