@@ -25,7 +25,7 @@ from studio_core.services.story_revision_ledger_service import (
 APPROVALS_FILENAME = "story-approvals.jsonl"
 APPROVAL_EVENT_TYPE = "story_approval_decision"
 APPROVAL_DECISIONS = {"approve", "reject", "revoke"}
-NON_AUTHORITATIVE_FIELDS = {"approved", "approval_state", "editorial_status"}
+NON_AUTHORITATIVE_FIELDS = {"approved", "approval_state", "editorial_status", "status"}
 
 
 class StoryApprovalLedgerError(RuntimeError):
@@ -38,6 +38,25 @@ class StoryApprovalLedgerIntegrityError(StoryApprovalLedgerError):
 
 def _story_snapshot(story: Dict[str, Any]) -> Dict[str, Any]:
     return {key: value for key, value in story.items() if key not in NON_AUTHORITATIVE_FIELDS}
+
+
+def is_project_story_approved(project: Dict[str, Any], story: Dict[str, Any], language: str) -> bool:
+    from studio_core.core.config import APP_CONFIG
+
+    project_id = str(project.get("id", "")).strip()
+    saga_id = str(project.get("saga_slug", "")).strip()
+    revision = (project.get("story_revisions", {}) or {}).get(language, {})
+    if not isinstance(revision, dict):
+        return False
+    return is_story_revision_approved(
+        APP_CONFIG.storage_root,
+        revision_id=str(revision.get("revision_id", "")).strip(),
+        project_id=project_id,
+        saga_id=saga_id,
+        language=language,
+        content_sha256=str(revision.get("content_sha256", "")).strip(),
+        current_story=story,
+    )
 
 
 def _read_approval_records(root: Path) -> list[Dict[str, Any]]:
