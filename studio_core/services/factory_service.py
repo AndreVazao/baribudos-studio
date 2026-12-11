@@ -119,8 +119,7 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 "record_hash": revision["record_hash"],
                 "created_at": revision["created_at"],
                 "status": "needs_review",
-            "rework_mode": str(story.get("generation_rework_mode") or "light_revision"),
-                "rework_mode": str(generated_story.get("generation_rework_mode") or "light_revision"),
+            "rework_mode": str(generated_story.get("generation_rework_mode") or "light_revision"),
             }
 
     update_json_item(
