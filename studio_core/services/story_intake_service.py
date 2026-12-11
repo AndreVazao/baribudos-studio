@@ -21,6 +21,7 @@ from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.asset_registry_service import register_asset
 from studio_core.services.story_revision_ledger_service import _append_lock
+from studio_core.services.story_intake_ledger_service import append_story_intake_record
 
 PROJECTS_FILE = "data/projects.json"
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -381,6 +382,31 @@ def import_story_file(
                 else "Third-party source declared by the importing account."
             ),
         }
+        ledger_record = append_story_intake_record(
+            APP_CONFIG.storage_root,
+            {
+                "intake_id": intake_id,
+                "project_id": project_id,
+                "source_asset_id": str(asset.get("asset_id", "")),
+                "original_filename": parsed["filename"],
+                "original_sha256": parsed["original_sha256"],
+                "extracted_text_sha256": parsed["extracted_text_sha256"],
+                "origin_type": origin_type,
+                "source_platform": source_platform,
+                "language": language,
+                "actor_id": actor_id,
+                "actor_role": actor_role,
+                "rights_basis": provenance["rights_basis"],
+                "mime_type": parsed["mime_type"],
+                "file_size": parsed["file_size"],
+                "parser": parsed["parser"],
+                "character_count": parsed["character_count"],
+                "word_count": parsed["word_count"],
+                "page_count": parsed["page_count"],
+                "chapter_count": parsed["chapter_count"],
+                "storage_path": relative_path,
+            },
+        )
         source_record = {
             "intake_id": intake_id,
             "source_asset_id": str(asset.get("asset_id", "")),
@@ -390,8 +416,10 @@ def import_story_file(
             "source_platform": source_platform,
             "origin_type": origin_type,
             "rights_basis": provenance["rights_basis"],
+            "ledger_record_hash": ledger_record.get("record_hash"),
             "created_at": now,
         }
+        provenance["intake_ledger_hash"] = ledger_record.get("record_hash")
         story_source = {
             "story_source_text": parsed["extracted_text"],
             "story_source_language": language,
@@ -404,6 +432,7 @@ def import_story_file(
             "original_filename": parsed["filename"],
             "original_sha256": parsed["original_sha256"],
             "extracted_text_sha256": parsed["extracted_text_sha256"],
+            "intake_ledger_hash": ledger_record.get("record_hash"),
             "provenance": provenance,
             "extraction": {
                 "parser": parsed["parser"],
