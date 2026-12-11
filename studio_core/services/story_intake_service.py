@@ -361,6 +361,7 @@ def import_story_file(
             "context": "immutable-original",
             "language": language,
             "mime_type": parsed["mime_type"],
+            "original_filename": parsed["filename"],
             "file_size": parsed["file_size"],
             "url": "",
             "storage_path": relative_path,
