@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from studio_core.services import story_intake_service as intake
+from studio_core.services.story_intake_ledger_service import verify_story_intake_ledger
 from studio_core.services.story_source_service import save_story_source
 
 
@@ -121,6 +122,8 @@ class StoryIntakePersistenceTests(unittest.TestCase):
             self.assertFalse(source["text_approved"])
             self.assertEqual(source["story_source_type"], "external_chat_origin")
             self.assertEqual(source["provenance"]["origin_type"], "baribudos_cross_conversation")
+            self.assertTrue(source["intake_ledger_hash"])
+            self.assertEqual(verify_story_intake_ledger(root)["record_count"], 1)
             self.assertIn("User and ChatGPT", source["provenance"]["collaboration_context"])
             self.assertEqual(result["asset"]["asset_id"], "asset-1")
             stored = list(root.rglob("*.txt"))
