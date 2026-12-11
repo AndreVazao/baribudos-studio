@@ -243,7 +243,7 @@ def generate_canon_story(payload: Dict[str, Any]) -> Dict[str, Any]:
     saga_id = str(payload.get("saga_id", "baribudos")).strip()
     title = str(payload.get("title", "Nova História")).strip() or "Nova História"
     language = str(payload.get("language", "pt-PT")).strip() or "pt-PT"
-    rework_mode = str(payload.get("rework_mode", "light_revision")).strip() or "light_revision"
+    rework_mode = str(payload.get("rework_mode", "preserve_format")).strip() or "light_revision"
     if rework_mode not in {"preserve_format", "light_revision", "deep_revision", "canon_adaptation", "full_rebuild"}:
         raise ValueError("story_rework_mode_invalid")
 
