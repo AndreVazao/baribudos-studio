@@ -217,7 +217,11 @@ def get_registered_asset_file(
         raise HTTPException(status_code=404, detail="Asset não encontrado.")
 
     filename = str(asset.get("original_filename") or Path(relative_path).name)
-    media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    media_type = {
+        ".txt": "text/plain",
+        ".md": "text/markdown",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }.get(extension) or mimetypes.guess_type(filename)[0] or "application/octet-stream"
     safe_name = "".join(char for char in filename if char.isalnum() or char in "._-") or "asset"
     inline = media_type.startswith(("image/", "audio/", "video/"))
     disposition = "inline" if inline else "attachment"
