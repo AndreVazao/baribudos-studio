@@ -79,5 +79,7 @@ def export_video(
         )
 
         return {"ok": True, "result": result}
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
