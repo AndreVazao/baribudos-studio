@@ -4,6 +4,7 @@ import {
   getStorySourceGate,
   getStoryRevisionDiff,
   importStorySource,
+  previewStorySource,
   fetchPrivateMediaBlob,
   listProjects,
   lockStorySource,
@@ -73,6 +74,8 @@ export default function StorySourcePanel({ user }) {
   const [gate, setGate] = useState(null)
   const [revisionDiff, setRevisionDiff] = useState(null)
   const [importFile, setImportFile] = useState(null)
+  const [importPreview, setImportPreview] = useState(null)
+  const [previewFileKey, setPreviewFileKey] = useState("")
   const [originType, setOriginType] = useState("baribudos_cross_conversation")
   const [sourcePlatform, setSourcePlatform] = useState("ChatGPT")
   const [rightsBasis, setRightsBasis] = useState("")
@@ -132,9 +135,31 @@ export default function StorySourcePanel({ user }) {
     }
   }
 
+  function filePreviewKey(file) {
+    return file ? `${file.name}:${file.size}:${file.lastModified}` : ""
+  }
+
+  async function handlePreview() {
+    if (!selectedProjectId) return alert("Seleciona primeiro o projeto.")
+    if (!importFile) return alert("Seleciona o ficheiro original.")
+    setBusy("preview")
+    setImportPreview(null)
+    setPreviewFileKey("")
+    try {
+      const result = await previewStorySource(selectedProjectId, importFile)
+      setImportPreview(result?.preview || null)
+      setPreviewFileKey(filePreviewKey(importFile))
+    } catch (error) {
+      alert(error?.message || "Não foi possível analisar o ficheiro.")
+    } finally {
+      setBusy("")
+    }
+  }
+
   async function handleImport() {
     if (!selectedProjectId) return alert("Seleciona primeiro o projeto.")
     if (!importFile) return alert("Seleciona o ficheiro original.")
+    if (!importPreview || previewFileKey !== filePreviewKey(importFile)) return alert("Analisa primeiro o ficheiro e confirma a pré-visualização.")
     if (originType === "third_party_source" && !rightsBasis.trim()) {
       return alert("Para uma obra de terceiros é obrigatório declarar a base de direitos.")
     }
@@ -149,6 +174,8 @@ export default function StorySourcePanel({ user }) {
         notes: importNotes,
       })
       setImportFile(null)
+      setImportPreview(null)
+      setPreviewFileKey("")
       await refresh(selectedProjectId)
       await loadProjects()
       alert(`Original preservado. ${result?.preview?.word_count || 0} palavras extraídas. SHA-256: ${result?.intake?.original_sha256 || "registado"}.`)
@@ -242,10 +269,23 @@ export default function StorySourcePanel({ user }) {
           </>
         ) : null}
         <label>Ficheiro original (TXT, Markdown, DOCX, EPUB ou PDF)</label>
-        <input type="file" accept=".txt,.md,.docx,.epub,.pdf" onChange={(e) => setImportFile(e.target.files?.[0] || null)} />
+        <input type="file" accept=".txt,.md,.docx,.epub,.pdf" onChange={(e) => { setImportFile(e.target.files?.[0] || null); setImportPreview(null); setPreviewFileKey("") }} />
         <textarea value={importNotes} onChange={(e) => setImportNotes(e.target.value)} rows={2} placeholder="Notas sobre a versão, conversa de origem ou instruções de importação" style={{ width: "100%", padding: 10, borderRadius: 12, border: "1px solid #d1d5db", resize: "vertical" }} />
-        <button disabled={!importFile || busy === "import"} onClick={handleImport} style={{ padding: "10px 12px", borderRadius: 12, border: "none", background: "#2F5E2E", color: "#fff", fontWeight: 700, cursor: "pointer", opacity: !importFile || busy === "import" ? 0.6 : 1 }}>
-          {busy === "import" ? "A importar..." : "Importar e preservar original"}
+        <button disabled={!importFile || busy !== ""} onClick={handlePreview} style={{ padding: "10px 12px", borderRadius: 12, border: "1px solid #2F5E2E", background: "#fff", color: "#2F5E2E", fontWeight: 700, cursor: "pointer", opacity: !importFile || busy !== "" ? 0.6 : 1 }}>
+          {busy === "preview" ? "A analisar..." : "Analisar e pré-visualizar"}
+        </button>
+        {importPreview && previewFileKey === filePreviewKey(importFile) ? (
+          <div style={{ border: "1px solid #94a3b8", borderRadius: 10, padding: 10, display: "grid", gap: 6 }}>
+            <strong>Pré-visualização — ainda não foi guardado</strong>
+            <div>{importPreview.filename} · {importPreview.word_count} palavras · {importPreview.character_count} caracteres</div>
+            <div>{importPreview.page_count} páginas · {importPreview.chapter_count} capítulos · {importPreview.parser}</div>
+            <div style={{ fontSize: 12, overflowWrap: "anywhere" }}>SHA-256: {importPreview.original_sha256}</div>
+            {importPreview.preview_truncated ? <div style={{ color: "#92400e" }}>Pré-visualização limitada aos primeiros 12.000 caracteres.</div> : null}
+            <pre style={{ maxHeight: 280, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", padding: 10, borderRadius: 8, background: "#f1f5f9", color: "#0f172a", fontSize: 12 }}>{importPreview.text_preview}</pre>
+          </div>
+        ) : null}
+        <button disabled={!importFile || !importPreview || previewFileKey !== filePreviewKey(importFile) || busy !== ""} onClick={handleImport} style={{ padding: "10px 12px", borderRadius: 12, border: "none", background: "#2F5E2E", color: "#fff", fontWeight: 700, cursor: "pointer", opacity: !importFile || !importPreview || previewFileKey !== filePreviewKey(importFile) || busy !== "" ? 0.6 : 1 }}>
+          {busy === "import" ? "A importar..." : "Confirmar importação e preservar original"}
         </button>
       </div>
 
