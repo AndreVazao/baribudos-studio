@@ -38,17 +38,25 @@ def save_story_source(project_id: str, payload: Dict[str, Any] | None = None) ->
     if not project:
         raise ValueError("Projeto não encontrado.")
 
-    source_type = _safe_text(payload.get("story_source_type") or payload.get("source_type") or "pasted_text") or "pasted_text"
+    current_source = _safe_dict(project.get("story_source", {}))
+    source_text = _safe_text(payload.get("story_source_text") or payload.get("text"))
+    current_text = _safe_text(current_source.get("story_source_text"))
+    if current_source.get("intake_id") and bool(current_source.get("text_locked", False)):
+        raise ValueError("story_source_imported_original_immutable")
+    if bool(current_source.get("text_locked", False)) and source_text != current_text:
+        raise ValueError("story_source_locked")
+
+    source_type = _safe_text(payload.get("story_source_type") or payload.get("source_type") or current_source.get("story_source_type") or "pasted_text") or "pasted_text"
     if source_type not in ALLOWED_SOURCE_TYPES:
         raise ValueError("story_source_type_invalid")
 
     story_source = {
-        "story_source_text": _safe_text(payload.get("story_source_text") or payload.get("text")),
-        "story_source_language": _safe_text(payload.get("story_source_language") or payload.get("language") or project.get("language") or "pt-PT"),
+        "story_source_text": source_text,
+        "story_source_language": _safe_text(payload.get("story_source_language") or payload.get("language") or current_source.get("story_source_language") or project.get("language") or "pt-PT"),
         "story_source_type": source_type,
-        "story_source_notes": _safe_text(payload.get("story_source_notes") or payload.get("notes")),
-        "text_locked": bool(payload.get("text_locked", _safe_dict(project.get("story_source", {})).get("text_locked", False))),
-        "text_approved": bool(payload.get("text_approved", _safe_dict(project.get("story_source", {})).get("text_approved", False))),
+        "story_source_notes": _safe_text(payload.get("story_source_notes") or payload.get("notes") or current_source.get("story_source_notes")),
+        "text_locked": bool(current_source.get("text_locked", False)),
+        "text_approved": bool(current_source.get("text_approved", False)),
         "updated_at": now_iso(),
     }
 
