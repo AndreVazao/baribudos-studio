@@ -34,7 +34,7 @@ class StoryGenerationFallbackTests(unittest.TestCase):
         self.assertFalse(story["approved"])
 
     def test_preserve_format_keeps_imported_paragraphs_and_source_text(self) -> None:
-        source = "Primeiro parágrafo.\\n\\nSegundo parágrafo.\\n\\nTerceiro parágrafo."
+        source = "Primeiro parágrafo.\n\nSegundo parágrafo.\n\nTerceiro parágrafo."
         with patch.dict(os.environ, {}, clear=True), patch.object(
             engine, "load_saga_runtime", return_value=self._runtime()
         ):
