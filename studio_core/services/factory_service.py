@@ -109,7 +109,7 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 saga_id=saga_id,
                 story_id=f"{project_id}:{language}",
                 language=language,
-                prompt_version=f"baribudos-story-contract-v1:{generated_story.get('generation_rework_mode', 'light_revision')}",
+                prompt_version=f"baribudos-story-contract-v1:{generated_story.get('generation_rework_mode', 'preserve_format')}",
                 provider=str(generated_story.get("generation_provider") or "deterministic_prototype"),
                 model=str(generated_story.get("generation_model") or "template-v1"),
                 parent_revision_id=(
@@ -125,7 +125,7 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 "record_hash": revision["record_hash"],
                 "created_at": revision["created_at"],
                 "status": "needs_review",
-            "rework_mode": str(generated_story.get("generation_rework_mode") or "light_revision"),
+            "rework_mode": str(generated_story.get("generation_rework_mode") or "preserve_format"),
             }
 
     update_json_item(
