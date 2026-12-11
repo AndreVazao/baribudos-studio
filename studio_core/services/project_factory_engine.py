@@ -11,20 +11,13 @@ from studio_core.services.illustration_integration_service import (
 )
 from studio_core.services.saga_runtime_service import load_saga_runtime
 from studio_core.services.story_generation_engine import generate_canon_story
+from studio_core.services.story_approval_ledger_service import is_project_story_approved
 from studio_core.services.story_service import generate_volume_guide
 from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
 
 
 def _safe_dict(value: Any) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
-
-
-def _is_explicitly_approved(story: Dict[str, Any]) -> bool:
-    return (
-        story.get("approved") is True
-        or str(story.get("editorial_status", "")).strip().lower() == "approved"
-        or str(story.get("approval_state", "")).strip().lower() == "approved"
-    )
 
 
 def _resolve_languages(runtime: Dict[str, Any], project: Dict[str, Any], payload: Dict[str, Any]) -> List[str]:
@@ -192,14 +185,10 @@ def _build_video_outputs(
 def _build_language_variants(story_variants: Dict[str, Dict[str, Any]], project_title: str, project: Dict[str, Any]) -> Dict[str, Any]:
     return {
         language: {
+            **story,
             "language": language,
             "title": str(story.get("title", project_title)).strip() or project_title,
-            "pages": enrich_story_pages_with_illustrations(project, story).get("pages", []),
             "status": "generated",
-            "raw_text": str(story.get("raw_text", "")).strip(),
-            "protagonist": str(story.get("protagonist", "")).strip(),
-            "value_theme": str(story.get("value_theme", "")).strip(),
-            "final_phrase": str(story.get("final_phrase", "")).strip(),
         }
         for language, story in story_variants.items()
     }
@@ -236,23 +225,11 @@ def run_project_factory_engine(
     if not main_story and story_variants:
         main_story = _safe_dict(next(iter(story_variants.values())))
 
-    project_editorially_approved = (
-        str(project.get("editorial_status", "")).strip().lower() == "approved"
-        or project.get("approved") is True
-    )
     approval_by_language = {}
     for language, story_value in story_variants.items():
         story = _safe_dict(story_value)
-        has_version_approval = any(
-            key in story for key in ("approved", "editorial_status", "approval_state")
-        )
-        # A project-level approval may authorize only the base-language source
-        # when the story version itself has no explicit state. It never approves
-        # generated/localized variants and cannot override an explicit draft.
         approval_by_language[language] = (
-            _is_explicitly_approved(story)
-            if has_version_approval
-            else bool(project_editorially_approved and language == main_language)
+            False if create_story else is_project_story_approved(project, story, language)
         )
     media_gate_open = bool(story_variants) and all(approval_by_language.values())
     blocked_languages = [
