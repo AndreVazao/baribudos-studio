@@ -262,6 +262,19 @@ export default function StorySourcePanel({ user }) {
         </div>
       ) : null}
 
+      {selectedProject?.story_source_history?.length ? (
+        <div style={{ padding: 12, border: "1px solid #cbd5e1", borderRadius: 12, display: "grid", gap: 6 }}>
+          <strong>Histórico de originais preservados</strong>
+          {selectedProject.story_source_history.map((item, index) => (
+            <div key={item.intake_id || item.source_asset_id || index} style={{ borderTop: "1px solid #e2e8f0", paddingTop: 6 }}>
+              <div>{item.original_filename || "Original anterior"}</div>
+              <div style={{ color: "#64748b", fontSize: 12 }}>Origem: {item.origin_type || "-"} · SHA-256: {item.original_sha256 || "-"}</div>
+              <div style={{ color: "#64748b", fontSize: 12 }}>Asset: {item.source_asset_id || "-"} · Intake: {item.intake_id || "-"}</div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       {gate ? (
         <div style={{ padding: 12, borderRadius: 12, border: "1px solid #e5e7eb", background: gate.ready_for_text_first_pipeline ? "rgba(220,252,231,0.65)" : "rgba(254,243,199,0.8)", display: "grid", gap: 6 }}>
           <div><strong>{gate.label}</strong></div>
