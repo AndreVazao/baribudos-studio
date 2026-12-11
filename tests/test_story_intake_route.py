@@ -12,6 +12,30 @@ from studio_core.api.routes import story_source
 
 
 class StoryIntakeRouteTests(unittest.TestCase):
+    def test_preview_route_extracts_without_persisting_original(self) -> None:
+        principal = AuthenticatedPrincipal(user_id="owner-1", name="Owner", role="owner")
+        upload = UploadFile(filename="obra.txt", file=io.BytesIO(b"Texto original."))
+        parsed = {
+            "filename": "obra.txt",
+            "extension": ".txt",
+            "mime_type": "text/plain",
+            "file_size": 15,
+            "original_sha256": "a" * 64,
+            "extracted_text_sha256": "b" * 64,
+            "character_count": 15,
+            "word_count": 2,
+            "page_count": 1,
+            "chapter_count": 0,
+            "parser": "txt-safe-extractor-v1",
+            "extracted_text": "Texto original.",
+        }
+        with patch.object(story_source, "extract_story_text", return_value=parsed) as extractor:
+            result = asyncio.run(story_source.preview_story_source("project-1", upload, principal))
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["preview"]["persisted"])
+        self.assertEqual(result["preview"]["text_preview"], "Texto original.")
+        extractor.assert_called_once_with("obra.txt", b"Texto original.")
+
     def test_import_route_passes_authenticated_provenance_to_service(self) -> None:
         principal = AuthenticatedPrincipal(user_id="owner-1", name="Owner", role="owner")
         upload = UploadFile(filename="obra.txt", file=io.BytesIO(b"Texto original."))
