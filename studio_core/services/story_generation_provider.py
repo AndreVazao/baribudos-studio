@@ -171,6 +171,16 @@ def generate_story_with_provider(
         raise StoryProviderError("story_provider_credentials_or_model_missing")
 
     language = _text(payload.get("language")) or _text(runtime.get("default_language")) or "pt-PT"
+    rework_mode = _text(payload.get("rework_mode")) or "light_revision"
+    rework_instructions = {
+        "preserve_format": "Preserve the source wording and meaning as closely as possible. Correct only extraction artefacts and structure the exact text into readable chapters/pages; do not rewrite dialogue or plot.",
+        "light_revision": "Make a light editorial revision: spelling, grammar, punctuation and clarity only. Preserve voice, plot, characters, scenes and intended meaning.",
+        "deep_revision": "Perform a developmental editorial revision: improve pacing, chapter flow, dialogue and repetition while preserving the original premise, essential events and character intent. Report material changes.",
+        "canon_adaptation": "Adapt only where needed to fit the supplied Baribudos canon. Preserve the author's core story and flag every material canon-driven change in the editorial notes.",
+        "full_rebuild": "Rebuild the editorial structure and visual direction while preserving the source's core premise, themes and intended emotional outcome. Do not silently replace the story's identity.",
+    }
+    if rework_mode not in rework_instructions:
+        raise StoryProviderError("story_rework_mode_invalid")
     canons = runtime.get("canons") if isinstance(runtime.get("canons"), dict) else {}
     resolved = runtime.get("resolved") if isinstance(runtime.get("resolved"), dict) else {}
     request_data = {
@@ -190,6 +200,8 @@ def generate_story_with_provider(
             "protagonist": _text(payload.get("protagonist")),
             "value_theme": _text(payload.get("value_theme")),
             "creative_brief": _text(payload.get("creative_brief") or payload.get("prompt")),
+            "rework_mode": rework_mode,
+            "rework_instructions": rework_instructions[rework_mode],
             "source_text": _text(payload.get("raw_text")),
             "source_notes": _text(payload.get("story_source_notes")),
         },
@@ -213,6 +225,7 @@ def generate_story_with_provider(
                 "Do not invent canon facts or mix context from another IP.",
                 "Keep the story original, coherent, emotionally safe and age-appropriate.",
                 "Generation is a draft only; never claim human approval.",
+                "Follow rework_instructions exactly and preserve the source according to rework_mode.",
                 "Do not add production metadata, URLs, file paths or publication claims.",
             ],
         },
@@ -270,6 +283,7 @@ def generate_story_with_provider(
             usage = response.get("usage", {}) if isinstance(response.get("usage"), dict) else {}
             story.update({
                 "generation_provider": provider,
+                "generation_rework_mode": rework_mode,
                 "generation_model": model,
                 "generation_usage": {
                     "prompt_tokens": usage.get("prompt_tokens"),
