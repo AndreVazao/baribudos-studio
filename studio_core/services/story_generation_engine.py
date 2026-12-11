@@ -286,7 +286,7 @@ def generate_canon_story(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     custom_raw_text = _normalize_text(payload.get("raw_text", ""))
     if custom_raw_text:
-        paragraphs = [part.strip() for part in custom_raw_text.split("\\n\\n") if part.strip()]
+        paragraphs = [part.strip() for part in custom_raw_text.split("\n\n") if part.strip()]
         if not paragraphs:
             paragraphs = [custom_raw_text]
         pages = []
@@ -304,7 +304,7 @@ def generate_canon_story(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "id": str(uuid4()),
                 "pageNumber": page_number,
                 "title": f"{title} — Página {page_number}",
-                "text": "\\n\\n".join(page_paragraphs),
+                "text": "\n\n".join(page_paragraphs),
             })
         raw_text = custom_raw_text
     else:
