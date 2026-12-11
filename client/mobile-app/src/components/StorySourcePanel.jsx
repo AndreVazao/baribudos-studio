@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import {
   getStorySource,
   getStorySourceGate,
+  getStoryRevisionDiff,
   importStorySource,
   fetchPrivateMediaBlob,
   listProjects,
@@ -70,6 +71,7 @@ export default function StorySourcePanel({ user }) {
   const [selectedProjectId, setSelectedProjectId] = useState("")
   const [storySource, setStorySource] = useState(EMPTY_SOURCE)
   const [gate, setGate] = useState(null)
+  const [revisionDiff, setRevisionDiff] = useState(null)
   const [importFile, setImportFile] = useState(null)
   const [originType, setOriginType] = useState("baribudos_cross_conversation")
   const [sourcePlatform, setSourcePlatform] = useState("ChatGPT")
@@ -94,12 +96,15 @@ export default function StorySourcePanel({ user }) {
   }
 
   async function refresh(projectId) {
-    const [sourceRes, gateRes] = await Promise.all([
+    const language = selectedProject?.language || "pt-PT"
+    const [sourceRes, gateRes, diffRes] = await Promise.all([
       getStorySource(projectId).catch(() => ({ story_source: {} })),
       getStorySourceGate(projectId).catch(() => ({ story_source_gate: null })),
+      getStoryRevisionDiff(projectId, language).catch(() => null),
     ])
     setStorySource({ ...EMPTY_SOURCE, ...(sourceRes?.story_source || {}) })
     setGate(gateRes?.story_source_gate || null)
+    setRevisionDiff(diffRes?.ok ? diffRes : null)
   }
 
   async function handleSave() {
@@ -193,6 +198,7 @@ export default function StorySourcePanel({ user }) {
       })
       const output = result?.result || result
       await loadProjects()
+      await refresh(selectedProjectId)
       const mediaBlocked = Boolean(output?.summary?.media_blocked)
       alert(mediaBlocked
         ? "Edição de trabalho criada e registada como revisão pendente. O original permanece intacto. A aprovação editorial é uma etapa separada."
@@ -291,6 +297,19 @@ export default function StorySourcePanel({ user }) {
         <button disabled={storySource.text_locked} onClick={() => handleLock(false)} style={{ padding: "10px 12px", borderRadius: 12, border: "none", background: "#7c3aed", color: "#fff", fontWeight: 700, cursor: "pointer", opacity: storySource.text_locked ? 0.6 : 1 }}>Bloquear origem</button>
         <button disabled={storySource.text_locked} onClick={() => handleLock(true)} style={{ padding: "10px 12px", borderRadius: 12, border: "none", background: "#0f766e", color: "#fff", fontWeight: 700, cursor: "pointer", opacity: storySource.text_locked ? 0.6 : 1 }}>Bloquear e validar origem</button>
       </div>
+
+      {revisionDiff ? (
+        <div style={{ padding: 12, border: "1px solid #cbd5e1", borderRadius: 12, display: "grid", gap: 8 }}>
+          <strong>Comparação: original vs edição de trabalho</strong>
+          <div>Revisão: {revisionDiff.revision_id}</div>
+          <div>Modo: {revisionDiff.rework_mode}</div>
+          <div>Palavras: {revisionDiff.source_word_count} → {revisionDiff.working_word_count}</div>
+          <div>Linhas adicionadas: {revisionDiff.added_lines} · removidas: {revisionDiff.removed_lines}</div>
+          {revisionDiff.diff_truncated ? <div style={{ color: "#92400e" }}>Diff limitado às primeiras 5.000 linhas.</div> : null}
+          <pre style={{ maxHeight: 420, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", padding: 10, borderRadius: 8, background: "#0f172a", color: "#e2e8f0", fontSize: 12 }}>{revisionDiff.diff || "Sem diferenças textuais entre o original e esta edição."}</pre>
+          <div style={{ color: "#475569" }}>A comparação é informativa. A revisão continua pendente até aprovação autenticada owner/admin.</div>
+        </div>
+      ) : null}
 
       <div style={{ padding: 12, border: "1px solid #cbd5e1", borderRadius: 12, display: "grid", gap: 10 }}>
         <strong>Criar edição de trabalho Baribudos</strong>
