@@ -284,7 +284,12 @@ def generate_canon_story(payload: Dict[str, Any]) -> Dict[str, Any]:
     world_name = _pick_world_name(runtime)
     mission = str(resolved.get("mission", "")).strip()
 
-    custom_raw_text = _normalize_text(payload.get("raw_text", ""))
+    raw_source_text = str(payload.get("raw_text", "") or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    custom_raw_text = "\n\n".join(
+        "\n".join(" ".join(line.split()) for line in block.splitlines() if line.strip())
+        for block in raw_source_text.split("\n\n")
+        if block.strip()
+    )
     if custom_raw_text:
         paragraphs = [part.strip() for part in custom_raw_text.split("\n\n") if part.strip()]
         if not paragraphs:
