@@ -75,7 +75,7 @@ export default function StorySourcePanel({ user }) {
   const [sourcePlatform, setSourcePlatform] = useState("ChatGPT")
   const [rightsBasis, setRightsBasis] = useState("")
   const [importNotes, setImportNotes] = useState("")
-  const [reworkMode, setReworkMode] = useState("light_revision")
+  const [reworkMode, setReworkMode] = useState("preserve_format")
   const [busy, setBusy] = useState("")
 
   useEffect(() => { loadProjects() }, [])
