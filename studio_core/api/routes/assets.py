@@ -148,7 +148,7 @@ def list_registered_assets(
     language: str | None = Query(default=None),
     status: str | None = Query(default=None),
     is_primary: bool | None = Query(default=None),
-    principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor")),
+    principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor", "creator")),
 ) -> dict:
     filters = {
         "project_id": project_id,
@@ -209,15 +209,19 @@ def get_registered_asset_file(
 
     relative_path = str(asset.get("storage_path", "")).strip()
     allowed_extensions = {
-        ".avif", ".epub", ".gif", ".jpeg", ".jpg", ".m4a", ".mp3",
-        ".mp4", ".ogg", ".pdf", ".png", ".wav", ".webm", ".webp",
+        ".avif", ".docx", ".epub", ".gif", ".jpeg", ".jpg", ".m4a", ".md", ".mp3",
+        ".mp4", ".ogg", ".pdf", ".png", ".txt", ".wav", ".webm", ".webp",
     }
     extension = Path(relative_path).suffix.lower()
     if extension not in allowed_extensions:
         raise HTTPException(status_code=404, detail="Asset não encontrado.")
 
-    filename = Path(relative_path).name
-    media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    filename = str(asset.get("original_filename") or Path(relative_path).name)
+    media_type = {
+        ".txt": "text/plain",
+        ".md": "text/markdown",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }.get(extension) or mimetypes.guess_type(filename)[0] or "application/octet-stream"
     safe_name = "".join(char for char in filename if char.isalnum() or char in "._-") or "asset"
     inline = media_type.startswith(("image/", "audio/", "video/"))
     disposition = "inline" if inline else "attachment"

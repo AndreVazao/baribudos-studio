@@ -51,6 +51,12 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     story_source = get_story_source(project_id)
 
     provider_configured = is_story_provider_configured()
+    rework_mode = str(payload.get("rework_mode") or "preserve_format").strip()
+    if rework_mode not in {"preserve_format", "light_revision", "deep_revision", "canon_adaptation", "full_rebuild"}:
+        raise ValueError("story_rework_mode_invalid")
+    if create_story and not provider_configured and rework_mode != "preserve_format":
+        raise ValueError("story_rework_provider_required_for_selected_mode")
+    payload["rework_mode"] = rework_mode
     creative_brief = str(
         payload.get("creative_brief") or payload.get("prompt") or payload.get("premise") or ""
     ).strip()
@@ -103,7 +109,7 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 saga_id=saga_id,
                 story_id=f"{project_id}:{language}",
                 language=language,
-                prompt_version="baribudos-story-contract-v1",
+                prompt_version=f"baribudos-story-contract-v1:{generated_story.get('generation_rework_mode', 'preserve_format')}",
                 provider=str(generated_story.get("generation_provider") or "deterministic_prototype"),
                 model=str(generated_story.get("generation_model") or "template-v1"),
                 parent_revision_id=(
@@ -119,6 +125,7 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 "record_hash": revision["record_hash"],
                 "created_at": revision["created_at"],
                 "status": "needs_review",
+            "rework_mode": str(generated_story.get("generation_rework_mode") or "preserve_format"),
             }
 
     update_json_item(

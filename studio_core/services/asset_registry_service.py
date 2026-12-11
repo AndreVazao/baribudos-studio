@@ -193,6 +193,7 @@ def _normalize_asset_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         "width": data.get("width"),
         "height": data.get("height"),
         "mime_type": _safe_str(data.get("mime_type")),
+        "original_filename": _safe_str(data.get("original_filename")),
         "file_size": data.get("file_size"),
         "url": _safe_str(data.get("url")),
         "storage_path": _safe_str(data.get("storage_path")),

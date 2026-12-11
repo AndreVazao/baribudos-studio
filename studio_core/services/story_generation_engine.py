@@ -243,6 +243,9 @@ def generate_canon_story(payload: Dict[str, Any]) -> Dict[str, Any]:
     saga_id = str(payload.get("saga_id", "baribudos")).strip()
     title = str(payload.get("title", "Nova História")).strip() or "Nova História"
     language = str(payload.get("language", "pt-PT")).strip() or "pt-PT"
+    rework_mode = str(payload.get("rework_mode", "preserve_format")).strip() or "light_revision"
+    if rework_mode not in {"preserve_format", "light_revision", "deep_revision", "canon_adaptation", "full_rebuild"}:
+        raise ValueError("story_rework_mode_invalid")
 
     runtime = load_saga_runtime(saga_id)
     resolved = _safe_dict(runtime.get("resolved", {}))
@@ -266,6 +269,7 @@ def generate_canon_story(payload: Dict[str, Any]) -> Dict[str, Any]:
         generated["generation_status"] = "generated_needs_review"
         generated["provider_status"] = "generated_needs_review"
         generated["generation_engine"] = "provider_backed"
+        generated["generation_rework_mode"] = rework_mode
         return generated
 
     protagonist_data = _pick_main_character(runtime, payload.get("protagonist", ""))
@@ -280,19 +284,33 @@ def generate_canon_story(payload: Dict[str, Any]) -> Dict[str, Any]:
     world_name = _pick_world_name(runtime)
     mission = str(resolved.get("mission", "")).strip()
 
-    custom_raw_text = _normalize_text(payload.get("raw_text", ""))
+    raw_source_text = str(payload.get("raw_text", "") or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    custom_raw_text = "\n\n".join(
+        "\n".join(" ".join(line.split()) for line in block.splitlines() if line.strip())
+        for block in raw_source_text.split("\n\n")
+        if block.strip()
+    )
     if custom_raw_text:
-        pages = [{
-            "id": str(uuid4()),
-            "pageNumber": 1,
-            "title": f"{title} — Página 1",
-            "text": custom_raw_text,
-        }]
-        scenes = [{
-            "id": str(uuid4()),
-            "key": "custom_raw_text",
-            "text": custom_raw_text,
-        }]
+        paragraphs = [part.strip() for part in custom_raw_text.split("\n\n") if part.strip()]
+        if not paragraphs:
+            paragraphs = [custom_raw_text]
+        pages = []
+        scenes = []
+        for index, paragraph in enumerate(paragraphs, start=1):
+            scenes.append({
+                "id": str(uuid4()),
+                "key": f"imported_paragraph_{index}",
+                "text": paragraph,
+            })
+        for page_index in range(0, len(paragraphs), 5):
+            page_paragraphs = paragraphs[page_index:page_index + 5]
+            page_number = len(pages) + 1
+            pages.append({
+                "id": str(uuid4()),
+                "pageNumber": page_number,
+                "title": f"{title} — Página {page_number}",
+                "text": "\n\n".join(page_paragraphs),
+            })
         raw_text = custom_raw_text
     else:
         scenes = []
@@ -338,7 +356,11 @@ def generate_canon_story(payload: Dict[str, Any]) -> Dict[str, Any]:
         "raw_text": raw_text,
         "pages": pages,
         "generation_engine": "deterministic_template_fallback",
+        "generation_provider": "deterministic_prototype",
+        "generation_model": "template-v1",
+        "generation_rework_mode": rework_mode,
         "generation_status": "prototype_needs_editorial_review",
         "editorial_status": "draft",
         "approved": False,
+        "approval_state": "needs_review",
   }
