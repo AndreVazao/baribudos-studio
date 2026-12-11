@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from studio_core.core.config import APP_CONFIG
 from studio_core.core.storage import read_json
 from studio_core.services.auth_principal import AuthenticatedPrincipal, require_roles
-from studio_core.services.project_route_auth import assert_project_access
+from studio_core.services.project_authorization import require_project_access
 from studio_core.services.story_approval_ledger_service import (
     StoryApprovalLedgerError,
     append_story_approval,
@@ -41,7 +41,7 @@ def decide_story_revision(
     project = _get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Projeto não encontrado.")
-    assert_project_access(project, principal)
+    require_project_access(project, principal)
 
     revision_id = str((payload or {}).get("revision_id", "")).strip()
     decision = str((payload or {}).get("decision", "approve")).strip().lower()
