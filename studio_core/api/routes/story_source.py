@@ -149,7 +149,7 @@ def get_story_revision_diff(
     working = str(story.get("raw_text", "")).strip()
     if not working:
         pages = story.get("pages", []) if isinstance(story.get("pages"), list) else []
-        working = "\\n\\n".join(
+        working = "\n\n".join(
             str(page.get("text", "")).strip()
             for page in pages
             if isinstance(page, dict) and str(page.get("text", "")).strip()
@@ -164,7 +164,7 @@ def get_story_revision_diff(
         n=3,
     ))
     truncated = len(diff_lines) > 5000
-    diff_text = "\\n".join(diff_lines[:5000])
+    diff_text = "\n".join(diff_lines[:5000])
     added = sum(1 for line in diff_lines if line.startswith("+") and not line.startswith("+++"))
     removed = sum(1 for line in diff_lines if line.startswith("-") and not line.startswith("---"))
     return {
