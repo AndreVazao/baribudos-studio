@@ -171,7 +171,7 @@ def generate_story_with_provider(
         raise StoryProviderError("story_provider_credentials_or_model_missing")
 
     language = _text(payload.get("language")) or _text(runtime.get("default_language")) or "pt-PT"
-    rework_mode = _text(payload.get("rework_mode")) or "light_revision"
+    rework_mode = _text(payload.get("rework_mode")) or "preserve_format"
     rework_instructions = {
         "preserve_format": "Preserve the source wording and meaning as closely as possible. Correct only extraction artefacts and structure the exact text into readable chapters/pages; do not rewrite dialogue or plot.",
         "light_revision": "Make a light editorial revision: spelling, grammar, punctuation and clarity only. Preserve voice, plot, characters, scenes and intended meaning.",
