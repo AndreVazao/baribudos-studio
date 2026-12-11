@@ -56,6 +56,7 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("story_rework_mode_invalid")
     if create_story and not provider_configured and rework_mode != "preserve_format":
         raise ValueError("story_rework_provider_required_for_selected_mode")
+    payload["rework_mode"] = rework_mode
     creative_brief = str(
         payload.get("creative_brief") or payload.get("prompt") or payload.get("premise") or ""
     ).strip()
