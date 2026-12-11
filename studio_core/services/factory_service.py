@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from studio_core.core.config import APP_CONFIG
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.project_factory_engine import run_project_factory_engine
 from studio_core.services.saga_runtime_service import load_saga_runtime
 from studio_core.services.story_source_service import get_story_source, get_story_source_gate
 from studio_core.services.story_generation_provider import is_story_provider_configured
+from studio_core.services.story_revision_ledger_service import append_story_revision
 
 PROJECTS_FILE = "data/projects.json"
 
@@ -83,6 +85,40 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     video_outputs = result.get("video", {}) or {}
     guide_output = result.get("guide")
     summary = result.get("summary", {}) or {}
+    story_variants = result.get("story_variants", {}) or {}
+    story_revisions = dict(project.get("story_revisions", {}) or {})
+    if create_story:
+        for language, generated_story in story_variants.items():
+            if not isinstance(generated_story, dict) or not generated_story:
+                raise ValueError(f"story_revision_missing_generated_content:{language}")
+            snapshot = {
+                key: value for key, value in generated_story.items()
+                if key not in {"approved", "approval_state", "editorial_status"}
+            }
+            previous = story_revisions.get(language, {})
+            revision = append_story_revision(
+                APP_CONFIG.storage_root,
+                story=snapshot,
+                project_id=project_id,
+                saga_id=saga_id,
+                story_id=f"{project_id}:{language}",
+                language=language,
+                prompt_version="baribudos-story-contract-v1",
+                provider=str(generated_story.get("generation_provider") or "deterministic_prototype"),
+                model=str(generated_story.get("generation_model") or "template-v1"),
+                parent_revision_id=(
+                    str(previous.get("revision_id"))
+                    if isinstance(previous, dict) and previous.get("revision_id") else None
+                ),
+                actor_id="system:generation",
+            )
+            story_revisions[language] = {
+                "revision_id": revision["revision_id"],
+                "content_sha256": revision["content_sha256"],
+                "record_hash": revision["record_hash"],
+                "created_at": revision["created_at"],
+                "status": "needs_review",
+            }
 
     update_json_item(
         PROJECTS_FILE,
@@ -91,6 +127,7 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             **current,
             "story": story,
             "language_variants": language_variants,
+            "story_revisions": story_revisions,
             "editorial_status": (
                 str(story.get("editorial_status") or "draft")
                 if isinstance(story, dict) and story
@@ -118,6 +155,7 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "story": story,
         "language_variants": language_variants,
+        "story_revisions": story_revisions,
         "cover": cover_output,
         "ebook": ebook_outputs,
         "audiobook": audiobook_outputs,
