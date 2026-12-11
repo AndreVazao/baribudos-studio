@@ -114,6 +114,7 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             )
             story_revisions[language] = {
                 "revision_id": revision["revision_id"],
+                "story_id": revision["story_id"],
                 "content_sha256": revision["content_sha256"],
                 "record_hash": revision["record_hash"],
                 "created_at": revision["created_at"],
