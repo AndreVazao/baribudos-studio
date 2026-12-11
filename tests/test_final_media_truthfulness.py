@@ -46,6 +46,8 @@ class FinalMediaTruthfulnessTests(unittest.TestCase):
         }
         expected = {"format": "epub", "file_path": "/tmp/book.epub"}
         with patch.object(final_media, "_get_project", return_value=project), patch.object(
+            final_media, "is_project_story_approved", return_value=True
+        ), patch.object(
             final_media, "load_ip_runtime", return_value={"metadata": {"author_default": "Baribudos"}}
         ), patch.object(final_media, "build_epub", return_value=expected) as build, patch.object(
             final_media, "update_json_item", side_effect=lambda _path, _id, updater: updater(project)
