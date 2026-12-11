@@ -194,7 +194,7 @@ class StoryIntakePersistenceTests(unittest.TestCase):
                 "actor_role": "owner",
                 "storage_path": "story-intake/originals/file.txt",
             })
-            ledger = root / "story-intake" / "intake-ledger.jsonl"
+            ledger = root / "story-intake-ledger.jsonl"
             record = json.loads(ledger.read_text(encoding="utf-8"))
             record["origin_type"] = "third_party_source"
             ledger.write_text(json.dumps(record) + "\\n", encoding="utf-8")
