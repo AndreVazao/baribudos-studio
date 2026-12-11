@@ -3,13 +3,22 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 
 from studio_core.core.models import now_iso
-from studio_core.core.storage import update_json_item
+from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.auth_principal import AuthenticatedPrincipal, require_roles
 from studio_core.services.project_route_auth import assert_project_access
 from studio_core.services.cover_service import build_cover
+from studio_core.services.story_approval_ledger_service import is_project_story_approved
 
 router = APIRouter(prefix="/covers", tags=["covers"])
 PROJECTS_FILE = "data/projects.json"
+
+
+def _get_project(project_id: str) -> dict | None:
+    projects = read_json(PROJECTS_FILE, [])
+    return next(
+        (item for item in projects if isinstance(item, dict) and str(item.get("id", "")).strip() == project_id),
+        None,
+    )
 
 
 @router.post("/build")
@@ -21,6 +30,13 @@ def create_cover(
     if not project_id:
         raise HTTPException(status_code=400, detail="project_id é obrigatório.")
     assert_project_access(project_id, principal)
+    project = _get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    language = str(payload.get("language", project.get("language", "pt-PT"))).strip() or "pt-PT"
+    story = (project.get("language_variants", {}) or {}).get(language) or project.get("story", {})
+    if not is_project_story_approved(project, story if isinstance(story, dict) else {}, language):
+        raise HTTPException(status_code=409, detail="Aprovação editorial explícita necessária antes de gerar a capa oficial.")
     saga_id = str(payload.get("saga_id", "baribudos")).strip()
     if not saga_id or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for ch in saga_id):
         raise HTTPException(status_code=400, detail="saga_id inválido.")
