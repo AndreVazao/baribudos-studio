@@ -67,6 +67,25 @@ class StoryGenerationProviderTests(unittest.TestCase):
         self.assertEqual(result["editorial_status"], "draft")
         self.assertEqual(result["generation_status"], "generated_needs_review")
 
+    def test_provider_rejects_unknown_rework_mode_before_network_request(self) -> None:
+        runtime = {
+            "slug": "baribudos",
+            "default_language": "pt-PT",
+            "canons": {},
+            "resolved": {},
+        }
+        with patch.dict(os.environ, {
+            "BARIBUDOS_STORY_PROVIDER": "openai_compatible",
+            "BARIBUDOS_STORY_API_KEY": "test-key",
+            "BARIBUDOS_STORY_MODEL": "test-model",
+        }, clear=True), patch.object(provider, "_request_json") as request:
+            with self.assertRaisesRegex(provider.StoryProviderError, "story_rework_mode_invalid"):
+                provider.generate_story_with_provider(
+                    payload={"language": "pt-PT", "rework_mode": "unrestricted"},
+                    runtime=runtime,
+                )
+        request.assert_not_called()
+
     def test_provider_rejects_pages_with_more_than_five_nonempty_lines(self) -> None:
         story = self._story()
         story["pages"][0]["text"] = "um\ndois\ntres\nquatro\ncinco\nseis"
