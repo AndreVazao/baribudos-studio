@@ -29,3 +29,7 @@ export async function importStorySource(projectId, { file, language = "pt-PT", o
   const url = `${getApiBase()}/story-source/${encodeURIComponent(String(projectId || "").trim())}/import`
   return handle(apiFetch(url, { method: "POST", body: form }))
 }
+
+export async function getStoryRevisionDiff(projectId, language = "pt-PT") {
+  return get(`${getApiBase()}/story-source/${encodeURIComponent(String(projectId || "").trim())}/revision-diff?language=${encodeURIComponent(language)}`)
+}
