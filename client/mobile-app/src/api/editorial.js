@@ -65,3 +65,11 @@ export async function uploadVoiceSample({ name, language = "", notes = "", file 
 export async function generateVoicePreview(payload = {}) {
   return post(`${getApiBase()}/voice-preview`, payload)
 }
+
+export async function decideStoryRevision(projectId, language, revisionId, decision = "approve", note = "") {
+  return post(`${getApiBase()}/story-approvals/${encodeURIComponent(projectId)}/${encodeURIComponent(language)}`, {
+    revision_id: revisionId,
+    decision,
+    note
+  })
+}
