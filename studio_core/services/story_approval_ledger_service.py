@@ -98,7 +98,8 @@ def _read_approval_records(root: Path) -> list[Dict[str, Any]]:
 
 def verify_story_approval_ledger(storage_root: str | os.PathLike[str]) -> Dict[str, Any]:
     root = _safe_root(storage_root)
-    records = _read_approval_records(root)
+    with _append_lock(root):
+        records = _read_approval_records(root)
     return {
         "ok": True,
         "record_count": len(records),
@@ -209,7 +210,8 @@ def is_story_revision_approved(
             if _sha256(_canonical_json(_story_snapshot(current_story))) != content_sha256:
                 return False
         root = _safe_root(storage_root)
-        records = _read_approval_records(root)
+        with _append_lock(root):
+            records = _read_approval_records(root)
         latest = next((item for item in reversed(records) if item.get("revision_id") == revision_id), None)
         return bool(
             latest
@@ -241,7 +243,8 @@ def get_story_revision_approval(
         content_sha256=content_sha256,
     )
     root = _safe_root(storage_root)
-    records = _read_approval_records(root)
+    with _append_lock(root):
+        records = _read_approval_records(root)
     latest = next((item for item in reversed(records) if item.get("revision_id") == revision_id), None)
     if not latest or latest.get("project_id") != project_id or latest.get("content_sha256") != content_sha256:
         return {"approved": False, "decision": "pending", "decision_id": None}
