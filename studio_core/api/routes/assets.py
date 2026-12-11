@@ -148,7 +148,7 @@ def list_registered_assets(
     language: str | None = Query(default=None),
     status: str | None = Query(default=None),
     is_primary: bool | None = Query(default=None),
-    principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor")),
+    principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor", "creator")),
 ) -> dict:
     filters = {
         "project_id": project_id,
@@ -217,7 +217,7 @@ def get_registered_asset_file(
         raise HTTPException(status_code=404, detail="Asset não encontrado.")
 
     filename = str(asset.get("original_filename") or Path(relative_path).name)
-    media_type = str(asset.get("mime_type") or mimetypes.guess_type(filename)[0] or "application/octet-stream")
+    media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
     safe_name = "".join(char for char in filename if char.isalnum() or char in "._-") or "asset"
     inline = media_type.startswith(("image/", "audio/", "video/"))
     disposition = "inline" if inline else "attachment"
