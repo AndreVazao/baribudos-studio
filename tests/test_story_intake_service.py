@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import unittest
 import zipfile
@@ -194,9 +195,9 @@ class StoryIntakePersistenceTests(unittest.TestCase):
                 "storage_path": "story-intake/originals/file.txt",
             })
             ledger = root / "story-intake" / "intake-ledger.jsonl"
-            record = __import__("json").loads(ledger.read_text(encoding="utf-8"))
+            record = json.loads(ledger.read_text(encoding="utf-8"))
             record["origin_type"] = "third_party_source"
-            ledger.write_text(__import__("json").dumps(record) + "\\n", encoding="utf-8")
+            ledger.write_text(json.dumps(record) + "\\n", encoding="utf-8")
             with self.assertRaises(StoryIntakeLedgerIntegrityError):
                 verify_story_intake_ledger(root)
 
