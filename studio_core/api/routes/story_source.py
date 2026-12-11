@@ -67,6 +67,7 @@ async def import_story_source(
     principal: AuthenticatedPrincipal = Depends(require_project_path_access),
 ) -> dict:
     if principal.role.lower() not in {"owner", "admin", "creator", "editor"}:
+        await file.close()
         raise HTTPException(status_code=403, detail="Sem permissão para importar uma obra.")
     chunks: list[bytes] = []
     total = 0
