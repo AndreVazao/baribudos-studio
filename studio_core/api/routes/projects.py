@@ -114,6 +114,19 @@ def patch_project(project_id: str, payload: ProjectPatch, principal: Authenticat
     if principal.role.strip().lower() not in {"owner", "admin", "editor", "creator"}:
         raise HTTPException(status_code=403, detail="Sem permissão editorial para editar projetos.")
 
+    if payload.editorial_status is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="O estado de aprovação só pode ser alterado pelo endpoint autenticado de decisões editoriais.",
+        )
+    if isinstance(payload.story, dict) and any(
+        key in payload.story for key in ("approved", "approval_state", "editorial_status")
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Campos de aprovação não são editáveis através do projeto.",
+        )
+
     def updater(current: dict) -> dict:
         if principal.role.strip().lower() not in {"owner", "admin"} and str(current.get("created_by", "")).strip() != principal.user_id:
             raise HTTPException(status_code=403, detail="Não tens permissão para alterar este projeto.")
@@ -135,8 +148,6 @@ def patch_project(project_id: str, payload: ProjectPatch, principal: Authenticat
             updated["output_languages"] = payload.output_languages
         if payload.status is not None:
             updated["status"] = payload.status
-        if payload.editorial_status is not None:
-            updated["editorial_status"] = payload.editorial_status
         if payload.cover_image is not None:
             updated["cover_image"] = payload.cover_image
         if payload.illustration_path is not None:
@@ -161,6 +172,7 @@ def patch_project(project_id: str, payload: ProjectPatch, principal: Authenticat
             updated["front_matter"] = {**current.get("front_matter", {}), **payload.front_matter}
         if payload.story is not None:
             updated["story"] = {**current.get("story", {}), **payload.story}
+            updated["story_revisions"] = {}
         if payload.continuity is not None:
             updated["continuity"] = {**(current.get("continuity", {}) or {}), **payload.continuity}
         if payload.stage_modes is not None:
