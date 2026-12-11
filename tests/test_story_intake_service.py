@@ -66,7 +66,7 @@ class StoryIntakeExtractionTests(unittest.TestCase):
         self.assertEqual(plain["word_count"], 2)
 
     def test_rejects_binary_null_bytes_after_initial_text_window(self) -> None:
-        payload = b"A" * 9000 + b"\\x00" + b"B"
+        payload = b"A" * 9000 + b"\x00" + b"B"
         with self.assertRaisesRegex(intake.StoryIntakeError, "contains_binary_data"):
             intake.extract_story_text("binary.txt", payload)
 
