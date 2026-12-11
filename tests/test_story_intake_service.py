@@ -9,7 +9,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from studio_core.services import story_intake_service as intake
-from studio_core.services.story_intake_ledger_service import verify_story_intake_ledger
+from studio_core.services.story_intake_ledger_service import (
+    StoryIntakeLedgerIntegrityError,
+    append_story_intake_record,
+    verify_story_intake_ledger,
+)
 from studio_core.services.story_source_service import save_story_source
 
 
@@ -171,6 +175,30 @@ class StoryIntakePersistenceTests(unittest.TestCase):
                 )
             self.assertEqual(updated["story_source_history"][0]["intake_id"], "old-intake")
             self.assertEqual(updated["story_source_history"][0]["source_asset_id"], "old-asset")
+
+    def test_intake_ledger_detects_tampering(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            append_story_intake_record(root, {
+                "intake_id": "intake-1",
+                "project_id": "project-1",
+                "source_asset_id": "asset-1",
+                "original_filename": "obra.txt",
+                "original_sha256": "a" * 64,
+                "extracted_text_sha256": "b" * 64,
+                "origin_type": "baribudos_cross_conversation",
+                "source_platform": "ChatGPT",
+                "language": "pt-PT",
+                "actor_id": "owner-1",
+                "actor_role": "owner",
+                "storage_path": "story-intake/originals/file.txt",
+            })
+            ledger = root / "story-intake" / "intake-ledger.jsonl"
+            record = __import__("json").loads(ledger.read_text(encoding="utf-8"))
+            record["origin_type"] = "third_party_source"
+            ledger.write_text(__import__("json").dumps(record) + "\\n", encoding="utf-8")
+            with self.assertRaises(StoryIntakeLedgerIntegrityError):
+                verify_story_intake_ledger(root)
 
     def test_import_rejects_third_party_without_rights_basis(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
