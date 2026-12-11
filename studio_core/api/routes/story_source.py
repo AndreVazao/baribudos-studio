@@ -4,6 +4,9 @@ import difflib
 import hashlib
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+
+from studio_core.core.config import APP_CONFIG
+from studio_core.core.storage import read_json
 from studio_core.services.project_route_auth import require_project_path_access
 from studio_core.services.auth_principal import AuthenticatedPrincipal
 
@@ -29,7 +32,9 @@ def read_story_source(project_id: str, _principal=Depends(require_project_path_a
 
 
 @router.post("/{project_id}")
-def write_story_source(project_id: str, payload: dict | None = None, _principal=Depends(require_project_path_access)) -> dict:
+def write_story_source(project_id: str, payload: dict | None = None, principal: AuthenticatedPrincipal = Depends(require_project_path_access)) -> dict:
+    if principal.role.lower() not in {"owner", "admin", "creator", "editor"}:
+        raise HTTPException(status_code=403, detail="Sem permissão para editar o texto original.")
     try:
         return save_story_source(project_id, payload or {})
     except ValueError as exc:
