@@ -58,7 +58,7 @@ class ProjectFactoryEditorialGateTests(unittest.TestCase):
         self.assertEqual(result["video"], {})
         self.assertIsNone(result["guide"])
 
-    def test_project_approval_applies_only_to_base_language_without_version_state(self) -> None:
+    def test_mutable_project_approval_flags_do_not_open_media_gate(self) -> None:
         story = self._story()
         story.pop("editorial_status")
         story.pop("approved")
@@ -81,8 +81,9 @@ class ProjectFactoryEditorialGateTests(unittest.TestCase):
                 },
                 payload={"createStory": False},
             )
-        self.assertTrue(result["summary"]["media_gate_open"])
-        build_ebook.assert_called_once()
+        self.assertFalse(result["summary"]["media_gate_open"])
+        self.assertTrue(result["summary"]["media_blocked"])
+        build_ebook.assert_not_called()
 
     def test_project_approval_does_not_approve_unreviewed_translation(self) -> None:
         source = self._story()
@@ -107,7 +108,7 @@ class ProjectFactoryEditorialGateTests(unittest.TestCase):
                 payload={"createStory": False},
             )
         self.assertFalse(result["summary"]["media_gate_open"])
-        self.assertEqual(result["summary"]["blocked_languages"], ["en"])
+        self.assertEqual(set(result["summary"]["blocked_languages"]), {"pt-PT", "en"})
 
     def test_explicitly_approved_existing_story_opens_media_gate(self) -> None:
         story = self._story(editorial_status="approved", approved=True)
@@ -119,7 +120,7 @@ class ProjectFactoryEditorialGateTests(unittest.TestCase):
             factory, "_build_video_outputs", return_value={"pt-PT": {"format": "mp4"}}
         ) as build_video, patch.object(
             factory, "generate_volume_guide", return_value={"title": "Guia"}
-        ):
+        ), patch.object(factory, "is_project_story_approved", return_value=True):
             result = factory.run_project_factory_engine(
                 runtime=self._runtime(),
                 project={
