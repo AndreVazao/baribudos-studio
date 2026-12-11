@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import difflib
+import hashlib
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from studio_core.services.project_route_auth import require_project_path_access
 from studio_core.services.auth_principal import AuthenticatedPrincipal
 
 from studio_core.services.story_intake_service import MAX_UPLOAD_BYTES, StoryIntakeError, import_story_file
+from studio_core.services.story_revision_ledger_service import StoryRevisionLedgerError, get_story_revision
 
 from studio_core.services.story_source_service import (
     get_story_source,
@@ -101,3 +105,76 @@ async def import_story_source(
         raise HTTPException(status_code=status, detail=message) from exc
     finally:
         await file.close()
+
+
+@router.get("/{project_id}/revision-diff")
+def get_story_revision_diff(
+    project_id: str,
+    language: str = "pt-PT",
+    principal: AuthenticatedPrincipal = Depends(require_project_path_access),
+) -> dict:
+    projects = read_json("data/projects.json", [])
+    project = next(
+        (
+            item for item in projects
+            if isinstance(item, dict) and str(item.get("id", "")).strip() == project_id
+        ),
+        None,
+    )
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    revision_ref = (project.get("story_revisions", {}) or {}).get(language, {})
+    if not isinstance(revision_ref, dict) or not revision_ref.get("revision_id"):
+        raise HTTPException(status_code=404, detail="Ainda não existe uma edição de trabalho para este idioma.")
+    try:
+        revision = get_story_revision(APP_CONFIG.storage_root, str(revision_ref["revision_id"]))
+    except StoryRevisionLedgerError as exc:
+        raise HTTPException(status_code=409, detail="Não foi possível validar a revisão imutável.") from exc
+    if (
+        revision.get("project_id") != project_id
+        or revision.get("saga_id") != str(project.get("saga_slug", ""))
+        or revision.get("language") != language
+        or revision.get("content_sha256") != revision_ref.get("content_sha256")
+    ):
+        raise HTTPException(status_code=409, detail="A revisão não corresponde à versão atual do projeto.")
+
+    source = (project.get("story_source", {}) or {}).get("story_source_text", "")
+    story = revision.get("story", {}) if isinstance(revision.get("story"), dict) else {}
+    working = str(story.get("raw_text", "")).strip()
+    if not working:
+        pages = story.get("pages", []) if isinstance(story.get("pages"), list) else []
+        working = "\\n\\n".join(
+            str(page.get("text", "")).strip()
+            for page in pages
+            if isinstance(page, dict) and str(page.get("text", "")).strip()
+        )
+    source_text = str(source or "")
+    diff_lines = list(difflib.unified_diff(
+        source_text.splitlines(),
+        working.splitlines(),
+        fromfile="original-importado",
+        tofile="edicao-de-trabalho",
+        lineterm="",
+        n=3,
+    ))
+    truncated = len(diff_lines) > 5000
+    diff_text = "\\n".join(diff_lines[:5000])
+    added = sum(1 for line in diff_lines if line.startswith("+") and not line.startswith("+++"))
+    removed = sum(1 for line in diff_lines if line.startswith("-") and not line.startswith("---"))
+    return {
+        "ok": True,
+        "project_id": project_id,
+        "language": language,
+        "revision_id": revision.get("revision_id"),
+        "revision_status": revision_ref.get("status", "needs_review"),
+        "rework_mode": story.get("generation_rework_mode", revision_ref.get("rework_mode", "preserve_format")),
+        "source_sha256": (project.get("story_source", {}) or {}).get("extracted_text_sha256") or hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+        "working_sha256": revision.get("content_sha256"),
+        "source_word_count": len(source_text.split()),
+        "working_word_count": len(working.split()),
+        "added_lines": added,
+        "removed_lines": removed,
+        "diff": diff_text,
+        "diff_truncated": truncated,
+        "approval_required": True,
+    }
