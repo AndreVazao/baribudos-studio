@@ -251,7 +251,7 @@ def extract_story_text(file_name: str, data: bytes) -> Dict[str, Any]:
     if not data or len(data) > MAX_UPLOAD_BYTES:
         raise StoryIntakeError("story_intake_file_size_invalid")
     if extension in {".txt", ".md"}:
-        if b"\x00" in data[:8192]:
+        if b"\x00" in data:
             raise StoryIntakeError("story_intake_text_file_contains_binary_data")
         try:
             extracted = data.decode("utf-8-sig", errors="strict")
