@@ -28,7 +28,8 @@ def _get_project(project_id: str) -> Dict[str, Any] | None:
 
 
 def get_story_source(project_id: str) -> Dict[str, Any]:
-    project = _get_project(project_id)
+    with _append_lock(APP_CONFIG.storage_root):
+        project = _get_project(project_id)
     if not project:
         raise ValueError("Projeto não encontrado.")
     return _safe_dict(project.get("story_source", {}))
@@ -100,7 +101,8 @@ def lock_story_text(project_id: str, approved: bool = False) -> Dict[str, Any]:
 
 
 def get_story_source_gate(project_id: str) -> Dict[str, Any]:
-    project = _get_project(project_id)
+    with _append_lock(APP_CONFIG.storage_root):
+        project = _get_project(project_id)
     if not project:
         raise ValueError("Projeto não encontrado.")
 
