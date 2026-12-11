@@ -3,6 +3,7 @@ import {
   getStorySource,
   getStorySourceGate,
   importStorySource,
+  fetchPrivateMediaBlob,
   listProjects,
   lockStorySource,
   runFactory,
@@ -153,6 +154,24 @@ export default function StorySourcePanel({ user }) {
     }
   }
 
+  async function handleDownloadOriginal() {
+    const assetId = storySource.source_asset_id
+    if (!assetId) return
+    try {
+      const blob = await fetchPrivateMediaBlob(`/api/assets/${encodeURIComponent(assetId)}/file`)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download = storySource.original_filename || "baribudos-original"
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      alert(error?.message || "Não foi possível descarregar o original.")
+    }
+  }
+
   async function handleCreateWorkingEdition() {
     if (!selectedProjectId) return alert("Seleciona primeiro o projeto.")
     if (!String(storySource.story_source_text || "").trim()) return alert("Importa ou guarda primeiro o texto original.")
@@ -233,6 +252,7 @@ export default function StorySourcePanel({ user }) {
           <div>SHA-256: <code>{storySource.original_sha256 || "-"}</code></div>
           <div>Asset privado: {storySource.source_asset_id || "-"}</div>
           <div>Estado: {storySource.text_locked ? "Imutável" : "Editável"}</div>
+          <button onClick={handleDownloadOriginal} style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid #94a3b8", background: "#fff", color: "#1e293b", fontWeight: 700, cursor: "pointer" }}>Descarregar original preservado</button>
         </div>
       ) : null}
 
