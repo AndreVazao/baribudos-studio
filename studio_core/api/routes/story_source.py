@@ -10,7 +10,7 @@ from studio_core.core.storage import read_json
 from studio_core.services.project_route_auth import require_project_path_access
 from studio_core.services.auth_principal import AuthenticatedPrincipal
 
-from studio_core.services.story_intake_service import MAX_UPLOAD_BYTES, StoryIntakeError, import_story_file
+from studio_core.services.story_intake_service import MAX_UPLOAD_BYTES, StoryIntakeError, extract_story_text, import_story_file
 from studio_core.services.story_revision_ledger_service import StoryRevisionLedgerError, get_story_revision
 
 from studio_core.services.story_source_service import (
@@ -58,6 +58,55 @@ def read_story_source_gate(project_id: str, _principal=Depends(require_project_p
         return get_story_source_gate(project_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/{project_id}/preview")
+async def preview_story_source(
+    project_id: str,
+    file: UploadFile = File(...),
+    principal: AuthenticatedPrincipal = Depends(require_project_path_access),
+) -> dict:
+    if principal.role.lower() not in {"owner", "admin", "creator", "editor"}:
+        await file.close()
+        raise HTTPException(status_code=403, detail="Sem permissão para analisar uma obra.")
+    try:
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="Ficheiro excede o limite de 50 MB.")
+            chunks.append(chunk)
+        parsed = extract_story_text(str(file.filename or ""), b"".join(chunks))
+        return {
+            "ok": True,
+            "project_id": project_id,
+            "preview": {
+                "filename": parsed["filename"],
+                "extension": parsed["extension"],
+                "mime_type": parsed["mime_type"],
+                "file_size": parsed["file_size"],
+                "original_sha256": parsed["original_sha256"],
+                "extracted_text_sha256": parsed["extracted_text_sha256"],
+                "character_count": parsed["character_count"],
+                "word_count": parsed["word_count"],
+                "page_count": parsed["page_count"],
+                "chapter_count": parsed["chapter_count"],
+                "parser": parsed["parser"],
+                "text_preview": parsed["extracted_text"][:12000],
+                "preview_truncated": len(parsed["extracted_text"]) > 12000,
+                "persisted": False,
+            },
+        }
+    except StoryIntakeError as exc:
+        message = str(exc)
+        status = 415 if message == "story_intake_file_type_not_supported" else 413 if message == "story_intake_file_size_invalid" else 400
+        raise HTTPException(status_code=status, detail=message) from exc
+    finally:
+        await file.close()
 
 
 @router.post("/{project_id}/import")
