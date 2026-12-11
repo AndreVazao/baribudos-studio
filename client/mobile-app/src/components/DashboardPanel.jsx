@@ -183,7 +183,8 @@ export default function DashboardPanel({ user }) {
         age_range: project?.commercial?.target_age || "4-10",
         creative_brief: creativeBrief,
       })
-      if (result?.summary?.media_blocked) {
+      const output = result?.result || result
+      if (output?.summary?.media_blocked) {
         alert("História criada como rascunho. Revê e aprova o texto no Studio antes de gerar EPUB, audiobook ou minissérie.")
       } else {
         alert("Pipeline concluída. Confirma os artefactos e o respetivo estado editorial.")
@@ -228,7 +229,8 @@ export default function DashboardPanel({ user }) {
         createGuide: false,
         publish: false,
       })
-      if (result?.summary?.media_blocked) {
+      const output = result?.result || result
+      if (output?.summary?.media_blocked) {
         alert("A produção continua bloqueada. Confirma a revisão, o idioma e o registo de aprovação.")
       } else {
         alert("Formatos gerados para a revisão aprovada. Ainda falta validar os ficheiros e os respetivos gates de publicação.")
