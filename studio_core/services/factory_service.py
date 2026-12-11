@@ -93,7 +93,7 @@ def run_factory(project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 raise ValueError(f"story_revision_missing_generated_content:{language}")
             snapshot = {
                 key: value for key, value in generated_story.items()
-                if key not in {"approved", "approval_state", "editorial_status"}
+                if key not in {"approved", "approval_state", "editorial_status", "status"}
             }
             previous = story_revisions.get(language, {})
             revision = append_story_revision(
