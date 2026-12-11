@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 
 from studio_core.core.config import APP_CONFIG
-from studio_core.core.storage import read_json
+from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.auth_principal import AuthenticatedPrincipal, require_roles
 from studio_core.services.project_authorization import require_project_access
 from studio_core.services.story_approval_ledger_service import (
@@ -88,4 +88,20 @@ def decide_story_revision(
     except StoryApprovalLedgerError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    update_json_item(
+        PROJECTS_FILE,
+        project_id,
+        lambda current: {
+            **current,
+            "story_revisions": {
+                **(current.get("story_revisions", {}) or {}),
+                language: {
+                    **((current.get("story_revisions", {}) or {}).get(language, {}) or {}),
+                    "status": status.get("decision", "pending"),
+                    "decision_id": status.get("decision_id"),
+                    "decided_at": status.get("created_at"),
+                },
+            },
+        },
+    )
     return {"ok": True, "decision": event, "approval": status}
