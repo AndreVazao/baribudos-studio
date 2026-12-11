@@ -17,7 +17,7 @@ from studio_core.services.story_revision_ledger_service import (
     _utc_now,
 )
 
-LEDGER_RELATIVE_PATH = "story-intake/intake-ledger.jsonl"
+LEDGER_RELATIVE_PATH = "story-intake-ledger.jsonl"
 EVENT_TYPE = "story_intake_original_import"
 
 
