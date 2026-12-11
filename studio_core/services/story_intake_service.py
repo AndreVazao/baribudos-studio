@@ -453,7 +453,7 @@ def import_story_file(
             if isinstance(previous, dict) and previous.get("intake_id"):
                 history.append({
                     key: previous.get(key)
-                    for key in ("intake_id", "source_asset_id", "original_filename", "original_sha256", "origin_type", "source_platform", "updated_at")
+                    for key in ("intake_id", "source_asset_id", "original_filename", "original_sha256", "intake_ledger_hash", "origin_type", "source_platform", "updated_at")
                 })
             updated = update_json_item(
                 PROJECTS_FILE,
