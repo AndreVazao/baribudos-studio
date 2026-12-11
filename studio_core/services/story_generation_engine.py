@@ -243,6 +243,9 @@ def generate_canon_story(payload: Dict[str, Any]) -> Dict[str, Any]:
     saga_id = str(payload.get("saga_id", "baribudos")).strip()
     title = str(payload.get("title", "Nova História")).strip() or "Nova História"
     language = str(payload.get("language", "pt-PT")).strip() or "pt-PT"
+    rework_mode = str(payload.get("rework_mode", "light_revision")).strip() or "light_revision"
+    if rework_mode not in {"preserve_format", "light_revision", "deep_revision", "canon_adaptation", "full_rebuild"}:
+        raise ValueError("story_rework_mode_invalid")
 
     runtime = load_saga_runtime(saga_id)
     resolved = _safe_dict(runtime.get("resolved", {}))
@@ -266,6 +269,7 @@ def generate_canon_story(payload: Dict[str, Any]) -> Dict[str, Any]:
         generated["generation_status"] = "generated_needs_review"
         generated["provider_status"] = "generated_needs_review"
         generated["generation_engine"] = "provider_backed"
+        generated["generation_rework_mode"] = rework_mode
         return generated
 
     protagonist_data = _pick_main_character(runtime, payload.get("protagonist", ""))
@@ -338,7 +342,11 @@ def generate_canon_story(payload: Dict[str, Any]) -> Dict[str, Any]:
         "raw_text": raw_text,
         "pages": pages,
         "generation_engine": "deterministic_template_fallback",
+        "generation_provider": "deterministic_prototype",
+        "generation_model": "template-v1",
+        "generation_rework_mode": rework_mode,
         "generation_status": "prototype_needs_editorial_review",
         "editorial_status": "draft",
         "approved": False,
+        "approval_state": "needs_review",
   }
