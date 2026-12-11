@@ -71,7 +71,9 @@ class MediaUploadAndAudiobookOwnershipTests(unittest.TestCase):
         sample = {"id": "voice-1", "owner_user_id": "user-b", "file_path": "/private/voice.wav"}
         with patch.object(audiobooks, "_get_project", return_value=project), patch.object(
             audiobooks, "require_project_access"
-        ), patch.object(audiobooks, "get_voice_sample", return_value=sample), patch.object(
+        ), patch.object(audiobooks, "is_project_story_approved", return_value=True), patch.object(
+            audiobooks, "get_voice_sample", return_value=sample
+        ), patch.object(
             audiobooks, "build_audiobook"
         ) as build:
             response = self.client.post(
@@ -90,7 +92,9 @@ class MediaUploadAndAudiobookOwnershipTests(unittest.TestCase):
         output = {"file_url": "/api/assets/audio-1/file", "file_path": "/private/book.wav"}
         with patch.object(audiobooks, "_get_project", return_value=project), patch.object(
             audiobooks, "require_project_access"
-        ), patch.object(audiobooks, "get_voice_sample", return_value=sample), patch.object(
+        ), patch.object(audiobooks, "is_project_story_approved", return_value=True), patch.object(
+            audiobooks, "get_voice_sample", return_value=sample
+        ), patch.object(
             audiobooks, "build_audiobook", return_value={"pt-PT": output}
         ), patch.object(audiobooks, "update_json_item"):
             response = self.client.post(

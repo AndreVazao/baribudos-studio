@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.auth_principal import AuthenticatedPrincipal, require_roles
+from studio_core.services.story_approval_ledger_service import is_project_story_approved
 from studio_core.services.ebook_service import build_epub
 from studio_core.services.ip_runtime_service import load_ip_runtime
 from studio_core.services.project_authorization import require_project_access
@@ -41,6 +42,10 @@ def export_ebook(
 
         language = str(payload.get("language", project.get("language", "pt-PT"))).strip()
         story = (project.get("language_variants", {}) or {}).get(language) or project.get("story", {}) or {}
+        if not story:
+            raise HTTPException(status_code=400, detail="Story não encontrada.")
+        if not is_project_story_approved(project, story, language):
+            raise HTTPException(status_code=409, detail="Aprovação editorial explícita necessária antes de gerar o EPUB.")
 
         result = build_epub(
             story,
@@ -69,5 +74,7 @@ def export_ebook(
         )
 
         return {"ok": True, "result": result}
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

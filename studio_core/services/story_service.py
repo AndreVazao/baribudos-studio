@@ -24,5 +24,5 @@ def generate_volume_guide(payload: Dict[str, Any]) -> Dict[str, Any]:
         "generated": False,
         "required_story_count": 5,
         "eligible_story_count": 0,
-        "reason": "authenticated_editorial_approval_service_unavailable",
+        "reason": "five_approved_story_revisions_and_bundle_builder_required",
     }

@@ -149,6 +149,7 @@ class ProjectFactoryVideoSequenceTests(unittest.TestCase):
             "id": "project-route",
             "title": "Route",
             "language": "pt-PT",
+            "editorial_status": "approved",
             "language_variants": {
                 "pt-PT": {"title": "Route", "language": "pt-PT"}
             },
@@ -173,7 +174,7 @@ class ProjectFactoryVideoSequenceTests(unittest.TestCase):
             videos,
             "build_series_episode",
             side_effect=fake_build_series_episode,
-        ), patch.object(videos, "update_json_item"):
+        ), patch.object(videos, "is_project_story_approved", return_value=True), patch.object(videos, "update_json_item"):
             result = videos.export_video("project-route", {"language": "pt-PT"}, AuthenticatedPrincipal(user_id="test-owner", name="Test Owner", role="owner"))
 
         self.assertTrue(result["ok"])

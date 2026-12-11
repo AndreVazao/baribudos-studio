@@ -11,6 +11,7 @@ from studio_core.services.illustration_integration_service import (
 )
 from studio_core.services.saga_runtime_service import load_saga_runtime
 from studio_core.services.story_generation_engine import generate_canon_story
+from studio_core.services.story_approval_ledger_service import is_project_story_approved
 from studio_core.services.story_service import generate_volume_guide
 from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
 
@@ -61,8 +62,11 @@ def _build_story_variants(
             "title": project_title,
             "language": language,
             "raw_text": raw_text,
+            "story_source_notes": _safe_dict(project.get("story_source")).get("story_source_notes", ""),
             "protagonist": payload.get("protagonist", ""),
             "value_theme": payload.get("value_theme", ""),
+            "age_range": payload.get("age_range", ""),
+            "creative_brief": payload.get("creative_brief") or payload.get("prompt") or payload.get("premise", ""),
         })
 
     return story_variants
@@ -181,14 +185,10 @@ def _build_video_outputs(
 def _build_language_variants(story_variants: Dict[str, Dict[str, Any]], project_title: str, project: Dict[str, Any]) -> Dict[str, Any]:
     return {
         language: {
+            **story,
             "language": language,
             "title": str(story.get("title", project_title)).strip() or project_title,
-            "pages": enrich_story_pages_with_illustrations(project, story).get("pages", []),
             "status": "generated",
-            "raw_text": str(story.get("raw_text", "")).strip(),
-            "protagonist": str(story.get("protagonist", "")).strip(),
-            "value_theme": str(story.get("value_theme", "")).strip(),
-            "final_phrase": str(story.get("final_phrase", "")).strip(),
         }
         for language, story in story_variants.items()
     }
@@ -225,17 +225,44 @@ def run_project_factory_engine(
     if not main_story and story_variants:
         main_story = _safe_dict(next(iter(story_variants.values())))
 
-    cover_output = _build_cover_output(runtime=runtime, project=project, payload=payload) if create_cover else None
-    ebook_outputs = _build_ebook_outputs(runtime=runtime, project=project, story_variants=story_variants, cover_output=cover_output) if create_epub else {}
-    audiobook_outputs = _build_audiobook_outputs(project=project, story_variants=story_variants) if create_audiobook else {}
-    video_outputs = _build_video_outputs(project=project, story_variants=story_variants, cover_output=cover_output) if create_series else {}
+    approval_by_language = {}
+    for language, story_value in story_variants.items():
+        story = _safe_dict(story_value)
+        approval_by_language[language] = (
+            False if create_story else is_project_story_approved(project, story, language)
+        )
+    media_gate_open = bool(story_variants) and all(approval_by_language.values())
+    blocked_languages = [
+        language for language, approved in approval_by_language.items() if not approved
+    ]
+
+    # Generation and production are separate stages. Draft text can be reviewed
+    # in Studio, but media builders only receive explicitly approved immutable inputs.
+    cover_output = (
+        _build_cover_output(runtime=runtime, project=project, payload=payload)
+        if create_cover and media_gate_open else None
+    )
+    ebook_outputs = (
+        _build_ebook_outputs(runtime=runtime, project=project, story_variants=story_variants, cover_output=cover_output)
+        if create_epub and media_gate_open else {}
+    )
+    audiobook_outputs = (
+        _build_audiobook_outputs(project=project, story_variants=story_variants)
+        if create_audiobook and media_gate_open else {}
+    )
+    video_outputs = (
+        _build_video_outputs(project=project, story_variants=story_variants, cover_output=cover_output)
+        if create_series and media_gate_open else {}
+    )
 
     guide_output = generate_volume_guide({
         "project_title": project_title,
         "story": main_story,
-    }) if create_guide else None
+    }) if create_guide and media_gate_open else None
 
     language_variants = _build_language_variants(story_variants, project_title, project)
+    for language, variant in language_variants.items():
+        variant["status"] = "approved" if approval_by_language.get(language, False) else "needs_review"
 
     return {
         "story": enrich_story_pages_with_illustrations(project, main_story),
@@ -256,7 +283,13 @@ def run_project_factory_engine(
             "ebook_languages": list(ebook_outputs.keys()),
             "audiobook_languages": list(audiobook_outputs.keys()),
             "video_languages": list(video_outputs.keys()),
-            "guide_created": guide_output is not None,
+            "guide_created": bool(_safe_dict(guide_output).get("generated") is True),
+            "guide_status": str(_safe_dict(guide_output).get("status", "not_requested" if not create_guide else "blocked")),
+            "guide_blocked_reason": str(_safe_dict(guide_output).get("reason", "")),
+            "media_gate_open": media_gate_open,
+            "media_blocked": not media_gate_open,
+            "blocked_languages": blocked_languages,
+            "editorial_status": "approved" if media_gate_open else "needs_review",
             "runtime_validation_ok": bool((runtime.get("validation") or {}).get("ok", False)),
         },
     }

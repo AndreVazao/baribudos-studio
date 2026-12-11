@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.auth_principal import AuthenticatedPrincipal, require_roles
+from studio_core.services.story_approval_ledger_service import is_project_story_approved
 from studio_core.services.audiobook_service import build_audiobook
 from studio_core.services.project_authorization import require_project_access
 from studio_core.services.voice_library_service import get_voice_sample
@@ -42,6 +43,8 @@ def export_audiobook(
 
     if not story:
         raise HTTPException(status_code=400, detail="Story não encontrada.")
+    if not is_project_story_approved(project, story, language):
+        raise HTTPException(status_code=409, detail="Aprovação editorial explícita necessária antes de gerar o audiobook.")
 
     speaker_wav = ""
     voice_sample = None
