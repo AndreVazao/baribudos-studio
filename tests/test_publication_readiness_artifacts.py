@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+from studio_core.core.config import APP_CONFIG
+from studio_core.services import publication_package_service as packages
+
+
+class VerifiedArtifactTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="baribudos-publication-readiness-")
+        self.root = Path(self.temp.name).resolve()
+        self.storage_patch = patch.object(APP_CONFIG, "storage_root", self.root)
+        self.storage_patch.start()
+        self.addCleanup(self.storage_patch.stop)
+        self.addCleanup(self.temp.cleanup)
+
+    def _valid_epub(self, path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        container = (
+            '<?xml version="1.0"?>'
+            '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+            '<rootfiles><rootfile full-path="OEBPS/content.opf" '
+            'media-type="application/oebps-package+xml"/></rootfiles></container>'
+        )
+        opf = (
+            '<?xml version="1.0"?>'
+            '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book">'
+            '<metadata/><manifest/><spine/></package>'
+        )
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+            archive.writestr("META-INF/container.xml", container)
+            archive.writestr("OEBPS/content.opf", opf)
+        return path
+
+    def test_missing_and_outside_files_are_rejected(self) -> None:
+        outside = Path(self.temp.name).parent / "not-in-storage.epub"
+        self.assertEqual(packages._validate_artifact(self.root / "missing.epub", "epub")["error"], "artifact_file_missing")
+        self.assertEqual(packages._validate_artifact(outside, "file")["error"], "artifact_outside_private_storage")
+
+    def test_empty_and_corrupt_cover_images_are_rejected(self) -> None:
+        empty = self.root / "empty.png"
+        empty.write_bytes(b"")
+        self.assertEqual(packages._validate_artifact(empty, "cover")["error"], "artifact_empty")
+        corrupt = self.root / "corrupt.png"
+        corrupt.write_bytes(b"not-an-image")
+        self.assertFalse(packages._validate_artifact(corrupt, "cover")["ok"])
+
+    def test_valid_cover_is_decoded_and_hashed(self) -> None:
+        cover = self.root / "covers" / "cover.png"
+        cover.parent.mkdir(parents=True)
+        Image.new("RGB", (64, 64), (12, 34, 56)).save(cover)
+        result = packages._validate_artifact(cover, "cover")
+        self.assertTrue(result["ok"], result)
+        self.assertGreater(result["size_bytes"], 0)
+        self.assertEqual(len(result["sha256"]), 64)
+
+    def test_corrupt_epub_is_rejected(self) -> None:
+        epub = self.root / "corrupt.epub"
+        epub.write_bytes(b"not-a-zip")
+        result = packages._validate_artifact(epub, "epub")
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["error"].startswith("artifact_invalid:"))
+
+    def test_valid_epub_requires_container_and_opf(self) -> None:
+        epub = self._valid_epub(self.root / "book.epub")
+        result = packages._validate_artifact(epub, "epub")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(result["sha256"]), 64)
+
+    def test_output_presence_requires_physical_cover_and_epub(self) -> None:
+        cover = self.root / "cover.png"
+        Image.new("RGB", (32, 32)).save(cover)
+        epub = self._valid_epub(self.root / "book.epub")
+        presence = packages._extract_output_presence({
+            "covers": {"file_path": str(cover)},
+            "epub": {"pt-PT": {"file_path": str(epub)}},
+        })
+        self.assertTrue(presence["covers"])
+        self.assertTrue(presence["epub"])
+
+        fake = packages._extract_output_presence({
+            "covers": {"file_path": str(self.root / "does-not-exist.png")},
+            "epub": {"pt-PT": {"file_path": str(self.root / "missing.epub")}},
+        })
+        self.assertFalse(fake["covers"])
+        self.assertFalse(fake["epub"])
+
+    def test_deterministic_template_is_blocked_even_if_project_flag_says_ready(self) -> None:
+        story = {
+            "generation_engine": "deterministic_template_fallback",
+            "generation_provider": "deterministic_prototype",
+            "generation_model": "template-v1",
+            "generation_status": "prototype_needs_editorial_review",
+            "approved": True,
+            "approval_state": "approved",
+            "editorial_status": "approved",
+        }
+        result = packages._story_origin_validation({"story": story, "ready_for_publish": True})
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "prototype_story_origin_not_publishable")
+
+    def test_template_fallback_in_any_language_variant_is_blocked(self) -> None:
+        result = packages._story_origin_validation({
+            "story": {"generation_engine": "provider_backed"},
+            "language_variants": {
+                "pt-PT": {"generation_engine": "provider_backed"},
+                "en": {"generation_status": "prototype_needs_editorial_review"},
+            },
+        })
+        self.assertFalse(result["ok"])
+        self.assertEqual(len(result["blocked_stories"]), 1)
+
+    def test_imported_story_without_prototype_markers_is_not_misclassified(self) -> None:
+        result = packages._story_origin_validation({
+            "story": {"raw_text": "Original importado e preservado."}
+        })
+        self.assertTrue(result["ok"], result)
+
+    def test_readiness_requires_story_origin_and_verified_artifacts(self) -> None:
+        required = [{"field": name, "required": True, "ok": True} for name in packages.REQUIRED_COMMERCIAL_FIELDS]
+        recommended = [{"field": name, "required": False, "ok": True} for name in packages.RECOMMENDED_COMMERCIAL_FIELDS]
+        presence = {
+            "covers": True,
+            "epub": True,
+            "artifact_validation": {"covers": {"ok": True}, "epub": {"pt-PT": {"ok": True}}},
+        }
+        blocked = packages._build_readiness(required, recommended, presence, {
+            "ok": False, "error": "prototype_story_origin_not_publishable"
+        })
+        self.assertFalse(blocked["ready"])
+        self.assertFalse(blocked["story_origin_ok"])
+
+        accepted = packages._build_readiness(required, recommended, presence, {"ok": True, "error": ""})
+        self.assertTrue(accepted["ready"])
+
+
+if __name__ == "__main__":
+    unittest.main()
