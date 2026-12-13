@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Dict, List
 
 from studio_core.core.models import now_iso
@@ -79,8 +80,17 @@ def run_local_illustration_generation(project_id: str, payload: Dict[str, Any] |
                 break
             result = generate_illustration(prompt=prompt, provider=provider, saga_style=saga_style)
             file_path = str(result.get("file_path", "")).strip()
-            if not bool(result.get("ok")) or not file_path:
-                failure = {"job_id": job_id, "error": str(result.get("error") or "illustration_provider_failed")}
+            generated_path = Path(file_path).expanduser() if file_path else None
+            if (
+                not bool(result.get("ok"))
+                or generated_path is None
+                or not generated_path.is_file()
+                or generated_path.stat().st_size <= 0
+            ):
+                failure = {
+                    "job_id": job_id,
+                    "error": str(result.get("error") or "illustration_provider_failed_or_invalid_file"),
+                }
                 break
             generated.append({
                 "job_id": job_id, "frame_id": frame_id, "provider": result.get("provider", provider),
