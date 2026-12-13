@@ -32,10 +32,6 @@ class IllustrationRuntimeFailClosedTests(unittest.TestCase):
         )
 
     def test_provider_failure_marks_job_failed_without_attaching_or_approving(self) -> None:
-        with self._runtime_patches() as_unused:
-            pass
-
-    def test_provider_failure_marks_job_failed_without_attaching_or_approving(self) -> None:
         patches = self._runtime_patches()
         with patches[0], patches[1], patches[2], patches[3], \
              patch.object(runtime, "generate_illustration", return_value={
