@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 from studio_core.core.config import resolve_storage_path
 from studio_core.core.storage import read_json
 
-DEFAULT_PROVIDER = _safe_text(os.getenv("BARIBUDOS_ILLUSTRATION_PROVIDER", "stable_diffusion")) or "stable_diffusion"
+DEFAULT_PROVIDER = os.getenv("BARIBUDOS_ILLUSTRATION_PROVIDER", "stable_diffusion").strip() or "stable_diffusion"
 DEFAULT_COMFYUI_URL = os.getenv("BARIBUDOS_COMFYUI_URL", "http://127.0.0.1:8188").strip()
 DEFAULT_A1111_URL = os.getenv("BARIBUDOS_A1111_URL", "http://127.0.0.1:7860").strip()
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
