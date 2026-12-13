@@ -42,8 +42,10 @@ class VerifiedArtifactTests(unittest.TestCase):
 
     def test_missing_and_outside_files_are_rejected(self) -> None:
         outside = Path(self.temp.name).parent / "not-in-storage.epub"
+        outside.write_bytes(b"outside")
         self.assertEqual(packages._validate_artifact(self.root / "missing.epub", "epub")["error"], "artifact_file_missing")
         self.assertEqual(packages._validate_artifact(outside, "file")["error"], "artifact_outside_private_storage")
+        outside.unlink()
 
     def test_empty_and_corrupt_cover_images_are_rejected(self) -> None:
         empty = self.root / "empty.png"
