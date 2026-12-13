@@ -422,7 +422,7 @@ def build_publication_package(project: Dict[str, Any]) -> Dict[str, Any]:
         "language": language,
         "title": _normalize_str(project.get("title")),
         "description": metadata.get("description", ""),
-        "formats": [name for name, ok in output_presence.items() if ok],
+        "formats": [name for name in REQUIRED_OUTPUT_GROUPS + OPTIONAL_OUTPUT_GROUPS if output_presence.get(name)],
         "price": commercial.get("price", ""),
         "currency": commercial.get("currency", "EUR"),
         "variant_id": f"{project_id}:website:{language}:default" if project_id else "",
@@ -449,6 +449,7 @@ def build_publication_package(project: Dict[str, Any]) -> Dict[str, Any]:
 
     return {
         "generated_at": now_iso(),
+        "ready_for_publish": bool(readiness.get("ready", False)),
         "project": {
             "id": project.get("id"),
             "title": project.get("title"),
