@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 from studio_core.core.config import resolve_storage_path
 from studio_core.core.storage import read_json
 
-DEFAULT_PROVIDER = "local_basic"
+DEFAULT_PROVIDER = "stable_diffusion"
 DEFAULT_COMFYUI_URL = os.getenv("BARIBUDOS_COMFYUI_URL", "http://127.0.0.1:8188").strip()
 DEFAULT_A1111_URL = os.getenv("BARIBUDOS_A1111_URL", "http://127.0.0.1:7860").strip()
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
@@ -93,9 +93,7 @@ def generate_placeholder_image(prompt: str, output_path: Path) -> None:
 
 
 def generate_local_basic(prompt: str, saga_style: Dict[str, Any] | None = None) -> str:
-    output_path = _generated_dir() / f"illustration_{uuid4()}.png"
-    generate_placeholder_image(prompt, output_path)
-    return str(output_path)
+    raise RuntimeError("local_basic_is_placeholder_not_a_real_illustration_provider")
 
 
 def _style_to_prompt_suffix(saga_style: Dict[str, Any] | None) -> str:
@@ -278,7 +276,7 @@ def generate_stable_diffusion(prompt: str, saga_style: Dict[str, Any] | None = N
 
 
 def generate_cloud_openai(prompt: str, saga_style: Dict[str, Any] | None = None) -> str:
-    return generate_local_basic(prompt, saga_style=saga_style)
+    raise RuntimeError("openai_image_provider_not_implemented")
 
 
 def generate_illustration(
@@ -286,34 +284,53 @@ def generate_illustration(
     provider: str | None = None,
     saga_style: Dict[str, Any] | None = None
 ) -> Dict[str, Any]:
-    provider = _safe_text(provider or DEFAULT_PROVIDER) or DEFAULT_PROVIDER
+    selected_provider = _safe_text(provider or DEFAULT_PROVIDER) or DEFAULT_PROVIDER
+    allowed = {"stable_diffusion", "automatic1111", "openai", "local_basic"}
+
+    if selected_provider not in allowed:
+        return {
+            "id": str(uuid4()),
+            "provider": selected_provider,
+            "prompt": prompt,
+            "ok": False,
+            "fallback_used": False,
+            "error": "unsupported_illustration_provider",
+        }
 
     try:
-        if provider == "stable_diffusion":
+        if selected_provider == "stable_diffusion":
             path = generate_stable_diffusion(prompt, saga_style=saga_style)
-        elif provider == "automatic1111":
+        elif selected_provider == "automatic1111":
             path = generate_automatic1111(prompt, saga_style=saga_style)
-        elif provider == "openai":
+        elif selected_provider == "openai":
             path = generate_cloud_openai(prompt, saga_style=saga_style)
         else:
             path = generate_local_basic(prompt, saga_style=saga_style)
 
+        image_path = Path(_safe_text(path)).expanduser()
+        if not image_path.is_file() or image_path.stat().st_size <= 0:
+            raise RuntimeError("illustration_provider_returned_missing_or_empty_file")
+
+        # Verify the output is a decodable image before it enters the asset pipeline.
+        with Image.open(image_path) as image:
+            image.verify()
+
         return {
             "id": str(uuid4()),
-            "provider": provider,
+            "provider": selected_provider,
             "prompt": prompt,
-            "file_path": path,
+            "file_path": str(image_path),
             "ok": True,
+            "fallback_used": False,
         }
 
     except Exception as exc:
-        fallback_path = generate_local_basic(prompt, saga_style=saga_style)
+        # Never turn a provider outage/configuration error into a fake placeholder.
         return {
             "id": str(uuid4()),
-            "provider": provider,
+            "provider": selected_provider,
             "prompt": prompt,
-            "file_path": fallback_path,
             "ok": False,
-            "fallback_used": True,
+            "fallback_used": False,
             "error": str(exc),
-}
+        }
