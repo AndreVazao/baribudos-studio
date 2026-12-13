@@ -46,6 +46,30 @@ def _build_saga_style(runtime: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _persist_project_job_results(project_id: str, project_jobs: List[Dict[str, Any]]) -> None:
+    all_jobs = read_json(ILLUSTRATION_JOBS_FILE, [])
+    if not isinstance(all_jobs, list):
+        all_jobs = []
+    replacement_by_id = {
+        str(_safe_dict(job).get("id", "")).strip(): _safe_dict(job)
+        for job in project_jobs
+    }
+    merged = []
+    seen = set()
+    for item in all_jobs:
+        job = _safe_dict(item)
+        job_id = str(job.get("id", "")).strip()
+        if str(job.get("project_id", "")).strip() == str(project_id).strip():
+            replacement = replacement_by_id.get(job_id)
+            if replacement is not None:
+                merged.append(replacement)
+                seen.add(job_id)
+        else:
+            merged.append(job)
+    merged.extend(job for job_id, job in replacement_by_id.items() if job_id not in seen)
+    write_json(ILLUSTRATION_JOBS_FILE, merged)
+
+
 def run_local_illustration_generation(project_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = payload or {}
     provider = str(payload.get("provider", "stable_diffusion")).strip() or "stable_diffusion"
