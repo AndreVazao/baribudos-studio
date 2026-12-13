@@ -105,7 +105,7 @@ def run_local_illustration_generation(project_id: str, payload: Dict[str, Any] |
                 failed_jobs.append({**job, "state": "failed", "error": job_error, "approved": False, "updated_at": now_iso()})
             else:
                 failed_jobs.append(job)
-        write_json(ILLUSTRATION_JOBS_FILE, failed_jobs)
+        _persist_project_job_results(project_id, failed_jobs)
         updated_project = update_json_item(
             PROJECTS_FILE, project_id,
             lambda current: {
@@ -133,7 +133,7 @@ def run_local_illustration_generation(project_id: str, payload: Dict[str, Any] |
             })
         else:
             updated_jobs.append(job)
-    write_json(ILLUSTRATION_JOBS_FILE, updated_jobs)
+    _persist_project_job_results(project_id, updated_jobs)
     updated_project = update_json_item(
         PROJECTS_FILE, project_id,
         lambda current: {
