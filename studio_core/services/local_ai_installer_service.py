@@ -260,7 +260,6 @@ def _initial_status(paths: Dict[str, str], os_name: str) -> Dict[str, Any]:
             },
         },
         "default_provider": "stable_diffusion",
-        "fallback_provider": "local_basic",
     }
 
 
@@ -302,7 +301,7 @@ def set_local_ai_default_provider(provider: str) -> Dict[str, Any]:
     if not status:
         raise ValueError("Local AI installer ainda não foi configurado.")
 
-    allowed = {"stable_diffusion", "automatic1111", "local_basic", "openai"}
+    allowed = {"stable_diffusion", "automatic1111", "openai"}
     if provider not in allowed:
         raise ValueError("Provider inválido.")
 
