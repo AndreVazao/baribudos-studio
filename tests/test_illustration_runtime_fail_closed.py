@@ -50,6 +50,21 @@ class IllustrationRuntimeFailClosedTests(unittest.TestCase):
         self.assertTrue(all(not job.get("approved", False) for job in persisted))
         self.assertEqual(result["project"]["illustration_generation"]["state"], "failed")
 
+    def test_success_flag_with_missing_file_is_rejected_before_attach(self) -> None:
+        patches = self._runtime_patches(jobs=self.jobs[:1])
+        with patches[0], patches[1], patches[2], patches[3], \
+             patch.object(runtime, "generate_illustration", return_value={
+                 "ok": True, "file_path": "/tmp/does-not-exist-baribudos.png", "provider": "stable_diffusion"
+             }), patch.object(runtime, "attach_generated_frame_images") as attach, \
+             patch.object(runtime, "write_json") as write_jobs, \
+             patch.object(runtime, "update_json_item", side_effect=lambda _path, _id, updater: updater(self.project)):
+            result = runtime.run_local_illustration_generation("p1", {"auto_start": False})
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["generated_count"], 0)
+        attach.assert_not_called()
+        self.assertEqual(write_jobs.call_args.args[1][0]["state"], "failed")
+
     def test_partial_batch_failure_attaches_nothing_and_marks_whole_batch_failed(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             first_image = Path(temp) / "generated-one.png"
