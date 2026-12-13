@@ -260,7 +260,6 @@ def _initial_status(paths: Dict[str, str], os_name: str) -> Dict[str, Any]:
             },
         },
         "default_provider": "stable_diffusion",
-        "fallback_provider": "local_basic",
     }
 
 
@@ -293,7 +292,10 @@ def setup_local_ai_installer(payload: Dict[str, Any] | None = None) -> Dict[str,
 
 
 def get_local_ai_status() -> Dict[str, Any]:
-    return _safe_dict(read_json(LOCAL_AI_STATUS_FILE, {}))
+    status = _safe_dict(read_json(LOCAL_AI_STATUS_FILE, {}))
+    # Older local status files may still advertise the removed placeholder fallback.
+    status.pop("fallback_provider", None)
+    return status
 
 
 def set_local_ai_default_provider(provider: str) -> Dict[str, Any]:
@@ -302,10 +304,11 @@ def set_local_ai_default_provider(provider: str) -> Dict[str, Any]:
     if not status:
         raise ValueError("Local AI installer ainda não foi configurado.")
 
-    allowed = {"stable_diffusion", "automatic1111", "local_basic", "openai"}
+    allowed = {"stable_diffusion", "automatic1111", "openai"}
     if provider not in allowed:
         raise ValueError("Provider inválido.")
 
+    status.pop("fallback_provider", None)
     status["default_provider"] = provider
     status["updated_at"] = now_iso()
     write_json(LOCAL_AI_STATUS_FILE, status)

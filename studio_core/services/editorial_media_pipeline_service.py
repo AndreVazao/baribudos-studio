@@ -65,11 +65,23 @@ def generate_editorial_illustrations(
             provider=provider or None,
             saga_style={},
         )
+        if not bool(result.get("ok")):
+            raise RuntimeError(
+                "illustration_generation_failed:"
+                + _safe_text(result.get("error") or "provider_failed")
+            )
+
+        generated_path = _safe_text(result.get("file_path"))
+        generated_file = Path(generated_path).expanduser()
+        if not generated_path or not generated_file.is_file() or generated_file.stat().st_size <= 0:
+            raise RuntimeError("illustration_generation_returned_no_real_file")
 
         updated_frames.append({
             **frame,
-            "image_path": _safe_text(result.get("file_path")),
+            "image_path": generated_path,
             "provider": _safe_text(result.get("provider")),
+            "generation_status": "generated_needs_review",
+            "approval_state": "pending",
             "updated_at": now_iso(),
         })
 
