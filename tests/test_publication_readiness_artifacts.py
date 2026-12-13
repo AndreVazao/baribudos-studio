@@ -77,6 +77,21 @@ class VerifiedArtifactTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         self.assertEqual(len(result["sha256"]), 64)
 
+    def test_epub_rejects_invalid_or_incomplete_package_document(self) -> None:
+        for index, opf in enumerate(("<not-a-package/>", '<package xmlns="http://www.idpf.org/2007/opf"><metadata/></package>')):
+            epub = self.root / f"invalid-package-{index}.epub"
+            container = (
+                '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                '<rootfiles><rootfile full-path="OEBPS/content.opf" '
+                'media-type="application/oebps-package+xml"/></rootfiles></container>'
+            )
+            with zipfile.ZipFile(epub, "w") as archive:
+                archive.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+                archive.writestr("META-INF/container.xml", container)
+                archive.writestr("OEBPS/content.opf", opf)
+            result = packages._validate_artifact(epub, "epub")
+            self.assertFalse(result["ok"], result)
+
     def test_output_presence_requires_physical_cover_and_epub(self) -> None:
         cover = self.root / "cover.png"
         Image.new("RGB", (32, 32)).save(cover)
