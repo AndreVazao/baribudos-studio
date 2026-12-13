@@ -51,17 +51,20 @@ class IllustrationRuntimeFailClosedTests(unittest.TestCase):
         self.assertEqual(result["project"]["illustration_generation"]["state"], "failed")
 
     def test_partial_batch_failure_attaches_nothing_and_marks_whole_batch_failed(self) -> None:
-        results = [
-            {"ok": True, "file_path": "/tmp/generated-one.png", "provider": "stable_diffusion"},
-            {"ok": False, "error": "second_image_failed", "provider": "stable_diffusion"},
-        ]
-        patches = self._runtime_patches()
-        with patches[0], patches[1], patches[2], patches[3], \
-             patch.object(runtime, "generate_illustration", side_effect=results), \
-             patch.object(runtime, "attach_generated_frame_images") as attach, \
-             patch.object(runtime, "write_json") as write_jobs, \
-             patch.object(runtime, "update_json_item", side_effect=lambda _path, _id, updater: updater(self.project)):
-            result = runtime.run_local_illustration_generation("p1", {"auto_start": False})
+        with tempfile.TemporaryDirectory() as temp:
+            first_image = Path(temp) / "generated-one.png"
+            first_image.write_bytes(b"valid-nonempty-test-image")
+            results = [
+                {"ok": True, "file_path": str(first_image), "provider": "stable_diffusion"},
+                {"ok": False, "error": "second_image_failed", "provider": "stable_diffusion"},
+            ]
+            patches = self._runtime_patches()
+            with patches[0], patches[1], patches[2], patches[3], \
+                 patch.object(runtime, "generate_illustration", side_effect=results), \
+                 patch.object(runtime, "attach_generated_frame_images") as attach, \
+                 patch.object(runtime, "write_json") as write_jobs, \
+                 patch.object(runtime, "update_json_item", side_effect=lambda _path, _id, updater: updater(self.project)):
+                result = runtime.run_local_illustration_generation("p1", {"auto_start": False})
 
         self.assertFalse(result["ok"])
         self.assertEqual(result["generated_count"], 0)
