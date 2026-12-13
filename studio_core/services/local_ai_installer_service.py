@@ -292,7 +292,10 @@ def setup_local_ai_installer(payload: Dict[str, Any] | None = None) -> Dict[str,
 
 
 def get_local_ai_status() -> Dict[str, Any]:
-    return _safe_dict(read_json(LOCAL_AI_STATUS_FILE, {}))
+    status = _safe_dict(read_json(LOCAL_AI_STATUS_FILE, {}))
+    # Older local status files may still advertise the removed placeholder fallback.
+    status.pop("fallback_provider", None)
+    return status
 
 
 def set_local_ai_default_provider(provider: str) -> Dict[str, Any]:
@@ -305,6 +308,7 @@ def set_local_ai_default_provider(provider: str) -> Dict[str, Any]:
     if provider not in allowed:
         raise ValueError("Provider inválido.")
 
+    status.pop("fallback_provider", None)
     status["default_provider"] = provider
     status["updated_at"] = now_iso()
     write_json(LOCAL_AI_STATUS_FILE, status)
