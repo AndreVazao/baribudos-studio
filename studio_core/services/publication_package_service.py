@@ -200,8 +200,24 @@ def _validate_artifact(file_path: Any, artifact_kind: str = "file") -> Dict[str,
                     for node in container.iter()
                     if node.tag.rsplit("}", 1)[-1] == "rootfile"
                 ]
-                if not rootfiles or not any(name.endswith(".opf") and name in names for name in rootfiles):
+                package_paths = [
+                    name for name in rootfiles
+                    if name.endswith(".opf")
+                    and name in names
+                    and not name.startswith("/")
+                    and ".." not in Path(name).parts
+                ]
+                if not package_paths:
                     raise ValueError("epub_package_document_missing")
+                package_root = ET.fromstring(archive.read(package_paths[0]))
+                if package_root.tag.rsplit("}", 1)[-1] != "package":
+                    raise ValueError("epub_package_document_invalid")
+                package_children = {
+                    node.tag.rsplit("}", 1)[-1]
+                    for node in package_root
+                }
+                if not {"metadata", "manifest", "spine"}.issubset(package_children):
+                    raise ValueError("epub_package_structure_incomplete")
                 if archive.testzip() is not None:
                     raise ValueError("epub_zip_crc_invalid")
 
