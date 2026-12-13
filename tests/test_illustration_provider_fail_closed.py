@@ -13,7 +13,7 @@ from studio_core.services import editorial_media_pipeline_service as media_pipel
 
 class IllustrationProviderFailClosedTests(unittest.TestCase):
     def test_local_basic_is_never_reported_as_real_illustration(self) -> None:
-        result = provider.generate_illustration("A floresta")
+        result = provider.generate_illustration("A floresta", provider="local_basic")
 
         self.assertFalse(result["ok"])
         self.assertFalse(result["fallback_used"])
