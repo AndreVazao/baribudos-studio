@@ -118,12 +118,26 @@ def run_local_illustration_generation(project_id: str, payload: Dict[str, Any] |
                 break
             generated.append({
                 "job_id": job_id, "frame_id": frame_id, "provider": result.get("provider", provider),
-                "source_path": file_path, "original_filename": file_path.rsplit("/", 1)[-1] or "generated.png",
+                "source_path": file_path, "original_filename": Path(file_path).name or "generated.png",
                 "fallback_used": bool(result.get("fallback_used", False)),
             })
         if failure:
             raise RuntimeError(str(failure["error"]))
         if generated:
+            generated_by_id = {item["job_id"]: item for item in generated}
+            staged_jobs = []
+            for item in jobs:
+                job = _safe_dict(item)
+                generated_item = generated_by_id.get(str(job.get("id", "")).strip())
+                if generated_item:
+                    staged_jobs.append({
+                        **job, "state": "generated", "provider": generated_item["provider"],
+                        "generated_file_path": generated_item["source_path"], "approved": False,
+                        "updated_at": now_iso(),
+                    })
+                else:
+                    staged_jobs.append(job)
+            _persist_project_job_results(project_id, staged_jobs)
             attach_generated_frame_images(project_id=project_id, images=generated)
     except Exception as exc:
         error = str(exc) or exc.__class__.__name__
@@ -155,19 +169,6 @@ def run_local_illustration_generation(project_id: str, payload: Dict[str, Any] |
         return {"ok": False, "provider": provider, "generated_count": 0, "failed_count": len(candidates),
                 "error": error, "generated": [], "project": updated_project}
 
-    generated_by_id = {item["job_id"]: item for item in generated}
-    updated_jobs = []
-    for item in jobs:
-        job = _safe_dict(item)
-        generated_item = generated_by_id.get(str(job.get("id", "")).strip())
-        if generated_item:
-            updated_jobs.append({
-                **job, "state": "generated", "provider": generated_item["provider"],
-                "generated_file_path": generated_item["source_path"], "approved": False, "updated_at": now_iso(),
-            })
-        else:
-            updated_jobs.append(job)
-    _persist_project_job_results(project_id, updated_jobs)
     updated_project = update_json_item(
         PROJECTS_FILE, project_id,
         lambda current: {
