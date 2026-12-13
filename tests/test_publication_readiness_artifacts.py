@@ -126,6 +126,68 @@ class VerifiedArtifactTests(unittest.TestCase):
         })
         self.assertTrue(result["ok"], result)
 
+    def _publishable_project(self, cover: Path, epub: Path, ready_flag: bool) -> dict:
+        return {
+            "id": "project-ready-test",
+            "title": "Original story",
+            "slug": "original-story",
+            "language": "pt-PT",
+            "saga_slug": "baribudos",
+            "ready_for_publish": ready_flag,
+            "story": {
+                "raw_text": "Uma história original e revista.",
+                "generation_engine": "provider_backed",
+                "generation_status": "generated_needs_review",
+            },
+            "commercial": {
+                "internal_code": "BB-001",
+                "price": "4.99",
+                "currency": "EUR",
+                "commercial_status": "draft",
+                "isbn": "9780000000000",
+                "asin": "B000000000",
+                "subtitle": "Subtítulo",
+                "blurb": "Descrição comercial",
+            },
+            "outputs": {
+                "covers": {"file_path": str(cover)},
+                "epub": {"pt-PT": {"file_path": str(epub)}},
+            },
+        }
+
+    def _build_package(self, project: dict) -> dict:
+        with patch.object(packages, "load_saga_runtime", return_value={
+            "metadata": {}, "resolved": {}, "default_language": "pt-PT"
+        }), patch.object(packages, "_resolve_typography", return_value={}), \
+             patch.object(packages, "_resolve_audio_credits", return_value={}), \
+             patch.object(packages, "_build_public_assets", return_value={}), \
+             patch.object(packages, "resolve_brand_assets", return_value={}):
+            return packages.build_publication_package(project)
+
+    def test_package_readiness_is_derived_not_copied_from_project_flag(self) -> None:
+        cover = self.root / "cover.png"
+        Image.new("RGB", (32, 32)).save(cover)
+        epub = self._valid_epub(self.root / "book.epub")
+        package = self._build_package(self._publishable_project(cover, epub, ready_flag=False))
+        self.assertTrue(package["ready_for_publish"])
+        self.assertTrue(package["project"]["ready_for_publish"])
+
+    def test_template_fallback_cannot_be_published_even_when_project_flag_is_true(self) -> None:
+        cover = self.root / "cover.png"
+        Image.new("RGB", (32, 32)).save(cover)
+        epub = self._valid_epub(self.root / "book.epub")
+        project = self._publishable_project(cover, epub, ready_flag=True)
+        project["story"].update({
+            "generation_engine": "deterministic_template_fallback",
+            "generation_provider": "deterministic_prototype",
+            "generation_model": "template-v1",
+            "generation_status": "prototype_needs_editorial_review",
+        })
+        package = self._build_package(project)
+        self.assertFalse(package["ready_for_publish"])
+        self.assertFalse(package["project"]["ready_for_publish"])
+        self.assertFalse(package["checks"]["readiness"]["story_origin_ok"])
+
     def test_readiness_requires_story_origin_and_verified_artifacts(self) -> None:
         required = [{"field": name, "required": True, "ok": True} for name in packages.REQUIRED_COMMERCIAL_FIELDS]
         recommended = [{"field": name, "required": False, "ok": True} for name in packages.RECOMMENDED_COMMERCIAL_FIELDS]
