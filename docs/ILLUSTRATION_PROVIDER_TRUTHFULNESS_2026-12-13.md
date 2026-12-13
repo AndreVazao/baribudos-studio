@@ -14,7 +14,9 @@ This makes the existence of an image file an unreliable signal that a real illus
 - Provider errors never fall back to a placeholder.
 - Provider output must exist, be non-empty and decode as an image before it is returned as successful.
 - Editorial illustration generation refuses failed or missing output and does not persist the failed frame batch.
-- Successfully generated frames are marked `generated_needs_review` and `approval_state=pending`; generation does not approve artwork.
+- Successfully generated frames from both editorial and local-runtime paths are marked `generated_needs_review`, `approval_state=pending`, `approved=false`, and `uploaded_manually=false`; generation does not approve artwork.
+- The local runtime validates `ok`, file existence and non-zero size before attachment. It stages job records before attaching frames; any generation failure fails the eligible jobs and attaches none of that batch.
+- Manual uploads retain their separate explicit manual-upload approval semantics. The local AI installer no longer advertises or accepts `local_basic` as a fallback provider.
 
 ## Configuration
 
