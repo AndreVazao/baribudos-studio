@@ -6,7 +6,7 @@ from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, update_json_item, write_json
 from studio_core.services.illustration_provider_service import generate_illustration
 from studio_core.services.illustration_generation_service import list_illustration_jobs
-from studio_core.services.illustration_asset_service import attach_uploaded_frame_image
+from studio_core.services.illustration_asset_service import attach_generated_frame_images
 from studio_core.services.local_engine_manager_service import ensure_provider_running
 from studio_core.services.saga_runtime_service import load_saga_runtime
 
@@ -23,8 +23,7 @@ def _safe_list(value: Any) -> List[Any]:
 
 
 def _get_project(project_id: str) -> Dict[str, Any] | None:
-    projects = read_json(PROJECTS_FILE, [])
-    for project in projects:
+    for project in read_json(PROJECTS_FILE, []):
         if str(project.get("id", "")).strip() == str(project_id).strip():
             return project
     return None
@@ -34,7 +33,6 @@ def _build_saga_style(runtime: Dict[str, Any]) -> Dict[str, Any]:
     canons = _safe_dict(runtime.get("canons", {}))
     visual = _safe_dict(canons.get("visual", {}))
     characters = _safe_dict(canons.get("characters", {}))
-
     return {
         "palette": _safe_dict(runtime.get("palette", {})),
         "visual": {
@@ -51,88 +49,108 @@ def run_local_illustration_generation(project_id: str, payload: Dict[str, Any] |
     payload = payload or {}
     provider = str(payload.get("provider", "stable_diffusion")).strip() or "stable_diffusion"
     auto_start = bool(payload.get("auto_start", True))
-
     project = _get_project(project_id)
     if not project:
         raise ValueError("Projeto não encontrado.")
-
-    runtime = load_saga_runtime(str(project.get("saga_slug", "baribudos")).strip() or "baribudos")
-    saga_style = _build_saga_style(runtime)
-
-    if provider in {"stable_diffusion", "automatic1111"} and auto_start:
-        ensure_provider_running(provider)
-
     jobs = list_illustration_jobs(project_id)
     if not jobs:
         raise ValueError("Projeto sem jobs de ilustração.")
 
-    updated_jobs = []
+    runtime = load_saga_runtime(str(project.get("saga_slug", "baribudos")).strip() or "baribudos")
+    saga_style = _build_saga_style(runtime)
+    candidates = [
+        _safe_dict(job) for job in jobs
+        if str(_safe_dict(job).get("state", "")).strip() in {"queued", "failed"}
+    ]
+    if not candidates:
+        return {"ok": True, "provider": provider, "generated_count": 0, "failed_count": 0, "generated": [], "project": project}
+
     generated = []
-
-    for job in jobs:
-        job_dict = _safe_dict(job)
-        if str(job_dict.get("state", "")).strip() not in {"queued", "failed"}:
-            updated_jobs.append(job_dict)
-            continue
-
-        prompt = str(job_dict.get("prompt", "")).strip()
-        if not prompt:
-            updated_jobs.append({**job_dict, "state": "failed", "updated_at": now_iso()})
-            continue
-
-        result = generate_illustration(
-            prompt=prompt,
-            provider=provider,
-            saga_style=saga_style,
+    failure = None
+    try:
+        if provider in {"stable_diffusion", "automatic1111"} and auto_start:
+            ensure_provider_running(provider)
+        for job in candidates:
+            job_id = str(job.get("id", "")).strip()
+            frame_id = str(job.get("frame_id", "")).strip()
+            prompt = str(job.get("prompt", "")).strip()
+            if not prompt or not frame_id:
+                failure = {"job_id": job_id, "error": "job_missing_prompt_or_frame_id"}
+                break
+            result = generate_illustration(prompt=prompt, provider=provider, saga_style=saga_style)
+            file_path = str(result.get("file_path", "")).strip()
+            if not bool(result.get("ok")) or not file_path:
+                failure = {"job_id": job_id, "error": str(result.get("error") or "illustration_provider_failed")}
+                break
+            generated.append({
+                "job_id": job_id, "frame_id": frame_id, "provider": result.get("provider", provider),
+                "source_path": file_path, "original_filename": file_path.rsplit("/", 1)[-1] or "generated.png",
+                "fallback_used": bool(result.get("fallback_used", False)),
+            })
+        if failure:
+            raise RuntimeError(str(failure["error"]))
+        if generated:
+            attach_generated_frame_images(project_id=project_id, images=generated)
+    except Exception as exc:
+        error = str(exc) or exc.__class__.__name__
+        candidate_ids = {str(job.get("id", "")).strip() for job in candidates}
+        failed_jobs = []
+        for item in jobs:
+            job = _safe_dict(item)
+            job_id = str(job.get("id", "")).strip()
+            if job_id in candidate_ids:
+                job_error = error
+                if failure and job_id != failure["job_id"]:
+                    job_error = f"batch_aborted_due_to_job_failure:{failure['job_id']}:{error}"
+                failed_jobs.append({**job, "state": "failed", "error": job_error, "approved": False, "updated_at": now_iso()})
+            else:
+                failed_jobs.append(job)
+        write_json(ILLUSTRATION_JOBS_FILE, failed_jobs)
+        updated_project = update_json_item(
+            PROJECTS_FILE, project_id,
+            lambda current: {
+                **current,
+                "illustration_generation": {
+                    **_safe_dict(current.get("illustration_generation", {})), "provider": provider,
+                    "state": "failed", "generated_count": 0, "failed_count": len(candidates),
+                    "error": error, "auto_start": auto_start, "updated_at": now_iso(),
+                },
+                "updated_at": now_iso(),
+            },
         )
+        return {"ok": False, "provider": provider, "generated_count": 0, "failed_count": len(candidates),
+                "error": error, "generated": [], "project": updated_project}
 
-        attach_uploaded_frame_image(
-            project_id=project_id,
-            frame_id=str(job_dict.get("frame_id", "")).strip(),
-            source_path=str(result.get("file_path", "")).strip(),
-            original_filename=str(result.get("file_path", "")).split("/")[-1] or "generated.png",
-        )
-
-        generated.append({
-            "job_id": str(job_dict.get("id", "")).strip(),
-            "frame_id": str(job_dict.get("frame_id", "")).strip(),
-            "provider": result.get("provider", provider),
-            "file_path": result.get("file_path", ""),
-            "fallback_used": bool(result.get("fallback_used", False)),
-            "ok": bool(result.get("ok", False)),
-        })
-
-        updated_jobs.append({
-            **job_dict,
-            "state": "approved",
-            "provider": result.get("provider", provider),
-            "generated_file_path": result.get("file_path", ""),
-            "updated_at": now_iso(),
-        })
-
+    generated_by_id = {item["job_id"]: item for item in generated}
+    updated_jobs = []
+    for item in jobs:
+        job = _safe_dict(item)
+        generated_item = generated_by_id.get(str(job.get("id", "")).strip())
+        if generated_item:
+            updated_jobs.append({
+                **job, "state": "generated", "provider": generated_item["provider"],
+                "generated_file_path": generated_item["source_path"], "approved": False, "updated_at": now_iso(),
+            })
+        else:
+            updated_jobs.append(job)
     write_json(ILLUSTRATION_JOBS_FILE, updated_jobs)
-
     updated_project = update_json_item(
-        PROJECTS_FILE,
-        project_id,
+        PROJECTS_FILE, project_id,
         lambda current: {
             **current,
             "illustration_generation": {
-                **_safe_dict(current.get("illustration_generation", {})),
-                "provider": provider,
-                "state": "generated",
-                "generated_count": len(generated),
-                "auto_start": auto_start,
-                "updated_at": now_iso(),
+                **_safe_dict(current.get("illustration_generation", {})), "provider": provider,
+                "state": "generated", "generated_count": len(generated), "failed_count": 0,
+                "auto_start": auto_start, "updated_at": now_iso(),
             },
             "updated_at": now_iso(),
         },
     )
-
     return {
-        "ok": True,
-        "provider": provider,
-        "generated_count": len(generated),
-        "generated": generated,
+        "ok": True, "provider": provider, "generated_count": len(generated), "failed_count": 0,
+        "generated": [{
+            "job_id": item["job_id"], "frame_id": item["frame_id"], "provider": item["provider"],
+            "file_path": item["source_path"], "fallback_used": item["fallback_used"], "ok": True,
+        } for item in generated],
         "project": updated_project,
-}
+    }
