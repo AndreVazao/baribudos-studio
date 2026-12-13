@@ -1,6 +1,14 @@
 from __future__ import annotations
 
+from pathlib import Path
+import hashlib
+import zipfile
+import xml.etree.ElementTree as ET
 from typing import Any, Dict, List
+
+from PIL import Image
+
+from studio_core.core.config import APP_CONFIG
 
 from studio_core.core.models import now_iso
 from studio_core.services.asset_registry_service import get_assets
@@ -126,28 +134,174 @@ def _check_recommended_fields(commercial: Dict[str, Any]) -> List[Dict[str, Any]
     return [{"field": field, "required": False, "ok": _has_value(commercial.get(field)), "value": commercial.get(field)} for field in RECOMMENDED_COMMERCIAL_FIELDS]
 
 
+def _validate_artifact(file_path: Any, artifact_kind: str = "file") -> Dict[str, Any]:
+    raw_path = _normalize_str(file_path)
+    result: Dict[str, Any] = {
+        "ok": False,
+        "path": raw_path,
+        "kind": artifact_kind,
+        "size_bytes": 0,
+        "sha256": "",
+        "error": "",
+    }
+    if not raw_path:
+        result["error"] = "artifact_path_missing"
+        return result
+
+    try:
+        candidate = Path(raw_path).expanduser()
+        if not candidate.is_absolute():
+            candidate = APP_CONFIG.storage_root / candidate
+        root = Path(APP_CONFIG.storage_root).expanduser().resolve()
+        resolved = candidate.resolve(strict=True)
+        try:
+            resolved.relative_to(root)
+        except ValueError:
+            result["error"] = "artifact_outside_private_storage"
+            return result
+
+        cursor = candidate
+        while cursor != cursor.parent:
+            if cursor.is_symlink():
+                result["error"] = "artifact_symlink_not_allowed"
+                return result
+            if cursor == root:
+                break
+            cursor = cursor.parent
+
+        if not resolved.is_file():
+            result["error"] = "artifact_not_regular_file"
+            return result
+        size = resolved.stat().st_size
+        if size <= 0:
+            result["error"] = "artifact_empty"
+            return result
+
+        digest = hashlib.sha256()
+        with resolved.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+
+        if artifact_kind == "cover":
+            with Image.open(resolved) as image:
+                image.verify()
+        elif artifact_kind == "epub":
+            with zipfile.ZipFile(resolved, "r") as archive:
+                names = archive.namelist()
+                if not names or names[0] != "mimetype":
+                    raise ValueError("epub_mimetype_must_be_first")
+                if archive.read("mimetype") != b"application/epub+zip":
+                    raise ValueError("epub_mimetype_invalid")
+                if "META-INF/container.xml" not in names:
+                    raise ValueError("epub_container_missing")
+                container = ET.fromstring(archive.read("META-INF/container.xml"))
+                rootfiles = [
+                    node.attrib.get("full-path", "")
+                    for node in container.iter()
+                    if node.tag.rsplit("}", 1)[-1] == "rootfile"
+                ]
+                if not rootfiles or not any(name.endswith(".opf") and name in names for name in rootfiles):
+                    raise ValueError("epub_package_document_missing")
+                if archive.testzip() is not None:
+                    raise ValueError("epub_zip_crc_invalid")
+
+        result.update({
+            "ok": True,
+            "path": str(resolved),
+            "size_bytes": size,
+            "sha256": digest.hexdigest(),
+        })
+        return result
+    except FileNotFoundError:
+        result["error"] = "artifact_file_missing"
+    except (OSError, ValueError, zipfile.BadZipFile, ET.ParseError) as exc:
+        result["error"] = f"artifact_invalid:{type(exc).__name__}"
+    except Exception as exc:
+        result["error"] = f"artifact_validation_failed:{type(exc).__name__}"
+    return result
+
+
+def _story_origin_validation(project: Dict[str, Any]) -> Dict[str, Any]:
+    candidates: List[Dict[str, Any]] = []
+    story = project.get("story")
+    if isinstance(story, dict) and story:
+        candidates.append(story)
+    variants = _safe_dict(project.get("language_variants", {}))
+    candidates.extend(item for item in variants.values() if isinstance(item, dict) and item)
+    if not candidates:
+        return {"ok": False, "error": "story_origin_missing", "blocked_stories": []}
+
+    blocked: List[Dict[str, str]] = []
+    blocked_engines = {"deterministic_template_fallback", "deterministic_prototype", "template-v1"}
+    blocked_statuses = {"prototype_needs_editorial_review"}
+    for index, item in enumerate(candidates):
+        engine = _normalize_str(item.get("generation_engine")).lower()
+        provider = _normalize_str(item.get("generation_provider")).lower()
+        model = _normalize_str(item.get("generation_model")).lower()
+        status = _normalize_str(item.get("generation_status")).lower()
+        if (
+            engine in blocked_engines
+            or provider in blocked_engines
+            or model in blocked_engines
+            or status in blocked_statuses
+        ):
+            blocked.append({
+                "index": str(index),
+                "engine": engine,
+                "provider": provider,
+                "model": model,
+                "generation_status": status,
+            })
+    return {
+        "ok": not blocked,
+        "error": "prototype_story_origin_not_publishable" if blocked else "",
+        "blocked_stories": blocked,
+    }
+
+
 def _extract_output_presence(outputs: Dict[str, Any]) -> Dict[str, Any]:
     covers = _safe_dict(outputs.get("covers", {}))
     epub = _safe_dict(outputs.get("epub", {}))
     audiobook = _safe_dict(outputs.get("audiobook", {}))
     video = _safe_dict(outputs.get("video", {}))
     guide = outputs.get("guide")
+
+    cover_validation = _validate_artifact(covers.get("file_path"), "cover")
+    epub_validation = {
+        str(language): _validate_artifact(_safe_dict(item).get("file_path"), "epub")
+        for language, item in epub.items()
+    }
+    audiobook_validation = {
+        str(language): _validate_artifact(_safe_dict(item).get("file_path"), "file")
+        for language, item in audiobook.items()
+    }
+    video_validation = {
+        str(language): _validate_artifact(_safe_dict(item).get("file_path"), "file")
+        for language, item in video.items()
+    }
     return {
-        "covers": bool(covers and covers.get("file_path")),
-        "epub": any(bool(_safe_dict(item).get("file_path")) for item in epub.values()),
-        "audiobook": any(bool(_safe_dict(item).get("file_path")) for item in audiobook.values()),
-        "video": any(bool(_safe_dict(item).get("file_path")) for item in video.values()),
+        "covers": bool(cover_validation["ok"]),
+        "epub": any(item["ok"] for item in epub_validation.values()),
+        "audiobook": any(item["ok"] for item in audiobook_validation.values()),
+        "video": any(item["ok"] for item in video_validation.values()),
         "guide": bool(guide),
+        "artifact_validation": {
+            "covers": cover_validation,
+            "epub": epub_validation,
+            "audiobook": audiobook_validation,
+            "video": video_validation,
+        },
     }
 
 
-def _build_readiness(required_checks: List[Dict[str, Any]], recommended_checks: List[Dict[str, Any]], output_presence: Dict[str, Any]) -> Dict[str, Any]:
+def _build_readiness(required_checks: List[Dict[str, Any]], recommended_checks: List[Dict[str, Any]], output_presence: Dict[str, Any], story_origin: Dict[str, Any]) -> Dict[str, Any]:
     required_fields_ok = all(item["ok"] for item in required_checks)
     required_outputs_ok = all(bool(output_presence.get(name)) for name in REQUIRED_OUTPUT_GROUPS)
+    story_origin_ok = bool(story_origin.get("ok"))
     missing_required_fields = [item["field"] for item in required_checks if not item["ok"]]
     missing_required_outputs = [name for name in REQUIRED_OUTPUT_GROUPS if not output_presence.get(name)]
     missing_recommended_fields = [item["field"] for item in recommended_checks if not item["ok"]]
-    required_ok = required_fields_ok and required_outputs_ok
+    required_ok = required_fields_ok and required_outputs_ok and story_origin_ok
     recommended_ok = len(missing_recommended_fields) == 0
     status = "green" if required_ok and recommended_ok else "yellow" if required_ok else "red"
     label = "Pronto para publicar" if status == "green" else "Quase pronto" if status == "yellow" else "Não pronto"
@@ -173,6 +327,9 @@ def _build_readiness(required_checks: List[Dict[str, Any]], recommended_checks: 
         "score_percent": percent,
         "required_fields_ok": required_fields_ok,
         "required_outputs_ok": required_outputs_ok,
+        "story_origin_ok": story_origin_ok,
+        "story_origin_error": story_origin.get("error", ""),
+        "artifact_validation": output_presence.get("artifact_validation", {}),
         "missing_required_fields": missing_required_fields,
         "missing_required_outputs": missing_required_outputs,
         "missing_recommended_fields": missing_recommended_fields,
@@ -246,7 +403,8 @@ def build_publication_package(project: Dict[str, Any]) -> Dict[str, Any]:
     required_checks = _check_required_fields(commercial)
     recommended_checks = _check_recommended_fields(commercial)
     output_presence = _extract_output_presence(outputs)
-    readiness = _build_readiness(required_checks, recommended_checks, output_presence)
+    story_origin = _story_origin_validation(project)
+    readiness = _build_readiness(required_checks, recommended_checks, output_presence, story_origin)
 
     project_id = _normalize_str(project.get("id"))
     ip_slug = _normalize_str(project.get("saga_slug")) or saga_id
@@ -303,7 +461,7 @@ def build_publication_package(project: Dict[str, Any]) -> Dict[str, Any]:
             "created_by_name": project.get("created_by_name"),
             "status": project.get("status"),
             "editorial_status": project.get("editorial_status"),
-            "ready_for_publish": bool(project.get("ready_for_publish", False)),
+            "ready_for_publish": bool(readiness.get("ready", False)),
             "project_mode": project.get("project_mode", "official"),
             "hidden_universe_name": project.get("hidden_universe_name", ""),
             "hidden_saga_name": project.get("hidden_saga_name", ""),
