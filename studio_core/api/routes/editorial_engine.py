@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from studio_core.services.project_write_lock_service import project_write_lock_path_dependency
 from fastapi import APIRouter, Depends, HTTPException
 
 from studio_core.core.storage import read_json, update_json_item
@@ -44,7 +45,7 @@ def _project_metadata(project: dict, payload: dict | None = None) -> dict:
     }
 
 
-@router.post("/build/{project_id}")
+@router.post("/build/{project_id}", dependencies=[Depends(project_write_lock_path_dependency)])
 def build_editorial(project_id: str, payload: dict | None = None, _principal=Depends(require_project_path_access)) -> dict:
     payload = payload or {}
     project = _get_project(project_id)
@@ -114,7 +115,7 @@ def preview_editorial(project_id: str, payload: dict | None = None, _principal=D
     }
 
 
-@router.post("/repaginate/{project_id}")
+@router.post("/repaginate/{project_id}", dependencies=[Depends(project_write_lock_path_dependency)])
 def repaginate_editorial(project_id: str, payload: dict | None = None, _principal=Depends(require_project_path_access)) -> dict:
     payload = payload or {}
     project = _get_project(project_id)
@@ -149,7 +150,7 @@ def repaginate_editorial(project_id: str, payload: dict | None = None, _principa
     }
 
 
-@router.post("/merge-pages/{project_id}")
+@router.post("/merge-pages/{project_id}", dependencies=[Depends(project_write_lock_path_dependency)])
 def merge_pages(project_id: str, payload: dict | None = None, _principal=Depends(require_project_path_access)) -> dict:
     payload = payload or {}
     project = _get_project(project_id)
@@ -184,7 +185,7 @@ def merge_pages(project_id: str, payload: dict | None = None, _principal=Depends
     }
 
 
-@router.post("/split-page/{project_id}")
+@router.post("/split-page/{project_id}", dependencies=[Depends(project_write_lock_path_dependency)])
 def split_page(project_id: str, payload: dict | None = None, _principal=Depends(require_project_path_access)) -> dict:
     payload = payload or {}
     project = _get_project(project_id)
