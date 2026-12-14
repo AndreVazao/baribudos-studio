@@ -8,6 +8,8 @@ from unittest.mock import patch
 
 from studio_core.core.config import APP_CONFIG
 from studio_core.services import production_pipeline_service as pipeline
+from studio_core.services.story_revision_ledger_service import append_story_revision, commit_staged_story_revisions
+from studio_core.core.config import storage_root_context
 from studio_core.services.production_transaction_journal_service import (
     ProductionJournalError,
     export_tree_manifest,
@@ -37,7 +39,7 @@ class ProductionTransactionJournalTests(unittest.TestCase):
         (self.stage_exports / "book.epub").write_bytes(b"new-export")
         (self.live_exports / "book.epub").write_bytes(b"old-export")
 
-    def _journal(self, phase: str = "prepared") -> Path:
+    def _journal(self, phase: str = "prepared", *, expected_revisions=None, old_project=None, new_project=None) -> Path:
         return write_journal(self.root, {
             "run_id": "run-journal",
             "project_id": "project-journal",
@@ -49,11 +51,11 @@ class ProductionTransactionJournalTests(unittest.TestCase):
             "had_previous_exports": True,
             "old_exports_manifest": export_tree_manifest(self.live_exports),
             "new_exports_manifest": export_tree_manifest(self.stage_exports),
-            "old_project": self.old_project,
-            "new_project": self.new_project,
-            "old_project_sha256": pipeline.snapshot_sha256(self.old_project),
-            "new_project_sha256": pipeline.snapshot_sha256(self.new_project),
-            "expected_revisions": [],
+            "old_project": old_project or self.old_project,
+            "new_project": new_project or self.new_project,
+            "old_project_sha256": pipeline.snapshot_sha256(old_project or self.old_project),
+            "new_project_sha256": pipeline.snapshot_sha256(new_project or self.new_project),
+            "expected_revisions": expected_revisions or [],
             "run_record": {
                 "id": "run-journal",
                 "project_id": "project-journal",
@@ -138,6 +140,77 @@ class ProductionTransactionJournalTests(unittest.TestCase):
             with self.assertRaisesRegex(ProductionJournalError, "digest_mismatch"):
                 pipeline.reconcile_incomplete_production_transactions()
             self.assertEqual((self.live_exports / "book.epub").read_bytes(), before)
+
+
+    def _prepare_staged_revision(self):
+        with storage_root_context(self.stage):
+            revision = append_story_revision(
+                self.stage,
+                story={"title": "Journal recovery", "pages": [{"text": "Conteúdo imutável"}]},
+                project_id="project-journal",
+                saga_id="baribudos",
+                story_id="project-journal:pt-PT",
+                language="pt-PT",
+                prompt_version="test-v1",
+                provider="test",
+                model="test-model",
+            )
+        expected = [{"revision_id": revision["revision_id"], "record_hash": revision["record_hash"]}]
+        new_project = {
+            **self.old_project,
+            "title": "After",
+            "story_revisions": {
+                "pt-PT": {
+                    "revision_id": revision["revision_id"],
+                    "record_hash": revision["record_hash"],
+                    "content_sha256": revision["content_sha256"],
+                }
+            },
+        }
+        return expected, new_project
+
+    def _simulate_completed_export_swap(self):
+        self.backup_exports.parent.mkdir(parents=True, exist_ok=True)
+        self.live_exports.rename(self.backup_exports)
+        self.stage_exports.rename(self.live_exports)
+
+    def test_crash_before_swap_restores_previous_state(self) -> None:
+        with patch.object(APP_CONFIG, "storage_root", self.root):
+            self._journal("prepared")
+            before = (self.live_exports / "book.epub").read_bytes()
+            result = pipeline.reconcile_incomplete_production_transactions()
+            self.assertEqual(result[0]["outcome"], "restored_previous_state")
+            self.assertEqual((self.live_exports / "book.epub").read_bytes(), before)
+
+    def test_crash_after_metadata_before_ledger_replays_staged_revision(self) -> None:
+        with patch.object(APP_CONFIG, "storage_root", self.root):
+            expected, new_project = self._prepare_staged_revision()
+            self._simulate_completed_export_swap()
+            (self.root / "data" / "projects.json").write_text(json.dumps([new_project]), encoding="utf-8")
+            self._journal("metadata_committed", expected_revisions=expected, new_project=new_project)
+
+            first = pipeline.reconcile_incomplete_production_transactions()
+            self.assertEqual(first[0]["outcome"], "completed_commit")
+            records = pipeline._read_verified_ledger_records(self.root)
+            self.assertEqual([item["revision_id"] for item in records], [expected[0]["revision_id"]])
+            second = pipeline.reconcile_incomplete_production_transactions()
+            self.assertEqual(second, [])
+            self.assertEqual(len(pipeline._read_verified_ledger_records(self.root)), 1)
+
+    def test_crash_after_ledger_before_terminal_journal_is_idempotent(self) -> None:
+        with patch.object(APP_CONFIG, "storage_root", self.root):
+            expected, new_project = self._prepare_staged_revision()
+            self._simulate_completed_export_swap()
+            (self.root / "data" / "projects.json").write_text(json.dumps([new_project]), encoding="utf-8")
+            self._journal("metadata_committed", expected_revisions=expected, new_project=new_project)
+            commit_staged_story_revisions(self.root, self.stage, project_id="project-journal")
+
+            first = pipeline.reconcile_incomplete_production_transactions()
+            self.assertEqual(first[0]["outcome"], "completed_commit")
+            self.assertEqual(len(pipeline._read_verified_ledger_records(self.root)), 1)
+            self.assertEqual(pipeline.reconcile_incomplete_production_transactions(), [])
+            self.assertEqual(len(pipeline._read_verified_ledger_records(self.root)), 1)
+
 
     def test_normal_startup_without_incomplete_journals_has_no_effect(self) -> None:
         with patch.object(APP_CONFIG, "storage_root", self.root):
