@@ -70,7 +70,7 @@ class StoragePathContainmentTests(unittest.TestCase):
                 self.skipTest("symlink creation is not supported or not permitted on this host")
 
             with patch.object(APP_CONFIG, "storage_root", root):
-                with self.assertRaisesRegex(ValueError, "storage_path_outside_root"):
+                with self.assertRaisesRegex(ValueError, "storage_path_symlink_not_allowed"):
                     resolve_storage_path("linked/secret.bin")
 
 
