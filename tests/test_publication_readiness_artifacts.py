@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+import hashlib
 import unittest
 import zipfile
 from pathlib import Path
@@ -152,10 +153,15 @@ class VerifiedArtifactTests(unittest.TestCase):
     def test_imported_story_requires_intake_ledger_and_editorial_approval(self) -> None:
         project_id = "project-imported-approved"
         story = {"raw_text": "Original importado e preservado.", "generation_status": "imported"}
+        original = b"Original importado e preservado."
+        original_path = self.root / "story-intake" / "original.txt"
+        original_path.parent.mkdir(parents=True, exist_ok=True)
+        original_path.write_bytes(original)
+        original_hash = hashlib.sha256(original).hexdigest()
         intake = append_story_intake_record(self.root, {
             "intake_id": "intake-001", "project_id": project_id, "source_asset_id": "asset-001",
-            "original_filename": "original.txt", "original_sha256": "a" * 64,
-            "extracted_text_sha256": "b" * 64, "origin_type": "baribudos_cross_conversation",
+            "original_filename": "original.txt", "original_sha256": original_hash,
+            "extracted_text_sha256": hashlib.sha256(story["raw_text"].encode("utf-8")).hexdigest(), "origin_type": "baribudos_cross_conversation",
             "source_platform": "ChatGPT", "language": "pt-PT", "actor_id": "owner-1",
             "actor_role": "owner", "storage_path": "story-intake/original.txt",
         })
@@ -174,7 +180,7 @@ class VerifiedArtifactTests(unittest.TestCase):
             "story_revisions": {"pt-PT": revision},
             "story_source": {
                 "intake_id": "intake-001", "intake_ledger_hash": intake["record_hash"],
-                "original_sha256": "a" * 64, "extracted_text_sha256": "b" * 64,
+                "original_sha256": original_hash, "extracted_text_sha256": hashlib.sha256(story["raw_text"].encode("utf-8")).hexdigest(),
                 "source_asset_id": "asset-001",
                 "provenance": {"intake_ledger_hash": intake["record_hash"]},
             },
