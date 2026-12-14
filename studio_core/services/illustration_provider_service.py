@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import time
@@ -13,6 +14,7 @@ from PIL import Image, ImageDraw
 
 from studio_core.core.config import resolve_storage_path
 from studio_core.core.storage import read_json
+from studio_core.services.local_engine_manager_service import get_engine_auth_token
 
 DEFAULT_PROVIDER = os.getenv("BARIBUDOS_ILLUSTRATION_PROVIDER", "stable_diffusion").strip() or "stable_diffusion"
 DEFAULT_COMFYUI_URL = os.getenv("BARIBUDOS_COMFYUI_URL", "http://127.0.0.1:8188").strip()
@@ -34,12 +36,15 @@ def _generated_dir() -> Path:
     return path
 
 
-def _http_json(url: str, payload: Dict[str, Any], timeout: int = 300) -> Dict[str, Any]:
+def _http_json(url: str, payload: Dict[str, Any], timeout: int = 300, auth_token: str = "") -> Dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            **({"Authorization": "Basic " + base64.b64encode(f"baribudos:{auth_token}".encode("utf-8")).decode("ascii")} if auth_token else {}),
+        },
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as res:
@@ -219,6 +224,8 @@ def _comfyui_history_image_url(base_url: str, history: Dict[str, Any], prompt_id
 
 
 def generate_comfyui(prompt: str, saga_style: Dict[str, Any] | None = None, base_url: str | None = None) -> str:
+    # ComfyUI has no supported authentication gate in this distribution; fail closed.
+    get_engine_auth_token("stable_diffusion")
     final_prompt = _build_final_prompt(prompt, saga_style=saga_style)
     workflow = _comfyui_basic_workflow(final_prompt)
     comfy_url = _safe_text(base_url) or _provider_url_from_status("stable_diffusion") or DEFAULT_COMFYUI_URL
@@ -257,7 +264,12 @@ def generate_automatic1111(prompt: str, saga_style: Dict[str, Any] | None = None
         "n_iter": 1,
     }
 
-    response = _http_json(f"{a1111_url}/sdapi/v1/txt2img", payload, timeout=600)
+    response = _http_json(
+        f"{a1111_url}/sdapi/v1/txt2img",
+        payload,
+        timeout=600,
+        auth_token=get_engine_auth_token("automatic1111"),
+    )
     images = response.get("images", [])
     if not isinstance(images, list) or not images:
         raise RuntimeError("Automatic1111 não devolveu imagens.")
