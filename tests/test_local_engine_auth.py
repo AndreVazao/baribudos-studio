@@ -10,6 +10,7 @@ from unittest.mock import patch
 from studio_core.services import local_engine_auth
 from studio_core.services.local_audio_installer_service import _coqui_server_py, _xtts_server_py
 from studio_core.services.local_engine_manager_service import _A1111_AUTH_LAUNCHER, _COMFY_AUTH_LAUNCHER
+from studio_core.services.illustration_provider_service import _validated_engine_url
 
 
 class LocalEngineAuthTests(unittest.TestCase):
@@ -45,6 +46,13 @@ class LocalEngineAuthTests(unittest.TestCase):
         self.assertIn("safe_voice_path", _xtts_server_py())
         self.assertNotIn("Path(payload.output_path)", _coqui_server_py())
         self.assertNotIn("Path(payload.output_path)", _xtts_server_py())
+
+    def test_engine_urls_must_be_loopback_and_use_fixed_ports(self):
+        self.assertEqual(_validated_engine_url("http://127.0.0.1:8188", 8188), "http://127.0.0.1:8188")
+        with self.assertRaises(RuntimeError):
+            _validated_engine_url("http://10.0.0.8:8188", 8188)
+        with self.assertRaises(RuntimeError):
+            _validated_engine_url("http://127.0.0.1:9999", 8188)
 
 
 if __name__ == "__main__":
