@@ -85,3 +85,17 @@ Re-running reconciliation over a terminal/archived journal has no effect. A reso
 - Added tests for crash-before-swap, crash between the two export renames, post-swap/pre-metadata, post-metadata/pre-ledger, post-ledger/pre-terminal-journal, idempotent second reconciliation, corrupt journal digest, divergent export hashes, symlink rejection, and no-op startup without journals.
 - The current backend CI run reported 375 tests passing (6 skipped) on the then-current head; this is not final-head validation until all workflows finish on the final SHA.
 
+
+
+## Independent review follow-up — rollback durability and metadata atomicity
+
+The independent Muse review of the original head `42da6aed24a13cc455baf525a772a3b9501052fa` identified two required corrections. They are being addressed in this same Draft PR:
+
+- Rollback retry recognizes its own already-applied project reconciliation marker only when the live export manifest still proves the old state and the ledger proves no commit. The terminal rollback sequence now persists its phase, moves staging to the protected evidence directory, and only then archives the journal. A retry can complete after a crash between project metadata and journal phase, or after the evidence move and before archive.
+- The staging collector explicitly protects run IDs still owned by incomplete journals. Evidence is never left in the disposable staging root after the journal is archived.
+- `storage.write_json` now writes a same-directory temporary file, flushes and fsyncs it, atomically replaces the destination, and fsyncs the parent directory where supported. All project metadata mutations using the shared storage API inherit this behavior.
+- Actionable fail-closed startup errors identify the journal path and project when readable, include the underlying reason, and instruct operators to preserve and inspect evidence without automatic deletion.
+
+New regression coverage exercises rollback crashes after export restoration, before run metadata, between project metadata and terminal journal phase, and after the evidence move but before archive; it also checks collector protection and interrupted JSON writes preserving the previous readable document.
+
+Known residuals remain explicit: a corrupt journal intentionally blocks startup and production until reviewed operator intervention; the full asset-tree copy per run remains; and no production provider, live visual generation, final André voice, or real Website publication is claimed as proven.
