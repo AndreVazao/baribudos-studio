@@ -659,11 +659,17 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
                 staging_root,
                 project_id=project_id,
             )
-        update_json_item(
-            PRODUCTION_RUNS_FILE,
-            run_id,
-            lambda current: {**current, "revision_ledger_commit": "committed", "updated_at": now_iso()},
-        )
+        try:
+            update_json_item(
+                PRODUCTION_RUNS_FILE,
+                run_id,
+                lambda current: {**current, "revision_ledger_commit": "committed", "updated_at": now_iso()},
+            )
+        except Exception as run_update_error:
+            # The project, exports and revision ledger are already committed.
+            # Do not roll them back and create a phantom revision because a
+            # secondary run-index status update failed.
+            _append_log(logs, f"Ledger commit concluído; atualização do índice de runs pendente: {run_update_error}", level="warning")
         for _, backup in committed:
             if backup and backup.exists():
                 shutil.rmtree(backup, ignore_errors=True)
@@ -709,8 +715,9 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
                     staging_root, run_id=run_id, project_id=project_id, state="failed", error=str(exc)
                 )
                 shutil.rmtree(staging_root)
-            except OSError:
+            except Exception as cleanup_error:
                 cleanup_ok = False
+                _append_log(logs, f"Staging retido para recolha posterior: {cleanup_error}", level="warning")
         for item in partial_artifacts:
             item["disposition"] = "discarded_after_failure" if cleanup_ok else "retained_in_staging"
         _append_log(
