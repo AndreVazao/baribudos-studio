@@ -46,7 +46,7 @@ class ProductionAtomicityTests(unittest.TestCase):
             projects = json.loads((root / "data" / "projects.json").read_text(encoding="utf-8"))
             self.assertEqual(projects[0]["outputs"], {"epub": {}, "audiobook": {}})
             self.assertEqual(projects[0]["production"]["state"], "failed")
-            self.assertEqual(projects[0]["production"]["partial_artifacts"][0]["relative_path"], "project-atomic/ebooks/orphan.epub")
+            self.assertEqual(projects[0]["production"]["partial_artifacts"][0]["relative_path"], "exports/project-atomic/ebooks/orphan.epub")
             self.assertEqual(projects[0]["production"]["partial_artifacts"][0]["disposition"], "discarded_after_failure")
             runs = json.loads((root / "data" / "production_runs.json").read_text(encoding="utf-8"))
             self.assertEqual(runs[0]["state"], "failed")
