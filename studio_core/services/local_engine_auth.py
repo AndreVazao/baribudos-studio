@@ -12,6 +12,7 @@ from typing import Any
 
 from studio_core.core.config import APP_CONFIG
 from studio_core.services.windows_acl import apply_windows_acl
+from studio_core.services.local_engine_security import require_authenticated_engine_request
 
 _ALLOWED_PROVIDERS = {"comfyui", "automatic1111", "coqui_tts", "xtts"}
 _LOCK = threading.RLock()
@@ -68,6 +69,7 @@ def _harden_private_root(root: Path) -> None:
 
 
 def get_engine_token(provider: str) -> str:
+    require_authenticated_engine_request()
     name = str(provider or "").strip()
     if name not in _ALLOWED_PROVIDERS:
         raise ValueError("Unknown local engine provider.")
