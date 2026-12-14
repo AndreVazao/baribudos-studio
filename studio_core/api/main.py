@@ -94,6 +94,11 @@ from studio_core.services.persistent_memory_service import initialize_memory_cor
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     bootstrap_system()
+    # Resolve interrupted production transactions before any background worker
+    # or request handler can observe a mixed export/metadata/ledger state.
+    from studio_core.services.production_pipeline_service import reconcile_incomplete_production_transactions
+
+    reconcile_incomplete_production_transactions()
     initialize_memory_core()
     start_all()
     yield

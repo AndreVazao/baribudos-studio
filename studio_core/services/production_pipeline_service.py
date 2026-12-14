@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import nullcontext
 import json
 import os
 import shutil
@@ -21,8 +22,20 @@ from studio_core.services.ip_runtime_service import load_ip_runtime
 from studio_core.services.project_factory_engine import run_project_factory_engine
 from studio_core.services.saga_runtime_service import load_saga_runtime
 from studio_core.services.story_generation_engine import generate_canon_story
-from studio_core.services.story_revision_ledger_service import append_story_revision, commit_staged_story_revisions
+from studio_core.services.story_revision_ledger_service import append_story_revision, commit_staged_story_revisions, verify_story_revision_ledger
 from studio_core.services.project_write_lock_service import ProjectWriteLockBusy, project_write_lock
+from studio_core.services.production_transaction_journal_service import (
+    ProductionJournalError,
+    archive_journal,
+    export_tree_manifest,
+    fsync_directory,
+    list_incomplete_journals,
+    read_journal,
+    resolve_relative_path,
+    snapshot_sha256,
+    update_journal,
+    write_journal,
+)
 from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
 
 PROJECTS_FILE = "data/projects.json"
@@ -96,6 +109,45 @@ def _append_log(logs: List[Dict[str, Any]], message: str, level: str = "info") -
     })
 
 
+def _build_project_outputs_snapshot(
+    current: Dict[str, Any],
+    *,
+    story: Dict[str, Any] | None = None,
+    language_variants: Dict[str, Any] | None = None,
+    cover: Dict[str, Any] | None = None,
+    ebook: Dict[str, Any] | None = None,
+    audiobook: Dict[str, Any] | None = None,
+    video: Dict[str, Any] | None = None,
+    guide: Dict[str, Any] | None = None,
+    production: Dict[str, Any] | None = None,
+    story_revisions: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    current_outputs = _safe_dict(current.get("outputs", {}))
+    next_outputs = {
+        **current_outputs,
+        "covers": cover if cover is not None else current_outputs.get("covers"),
+        "epub": ebook if ebook is not None else current_outputs.get("epub", {}),
+        "audiobook": audiobook if audiobook is not None else current_outputs.get("audiobook", {}),
+        "video": video if video is not None else current_outputs.get("video", {}),
+        "guide": guide if guide is not None else current_outputs.get("guide"),
+    }
+    return {
+        **current,
+        "story": story if story is not None else current.get("story", {}),
+        "language_variants": language_variants if language_variants is not None else current.get("language_variants", {}),
+        "story_revisions": story_revisions if story_revisions is not None else current.get("story_revisions", {}),
+        "editorial_status": (
+            str(story.get("editorial_status") or "draft")
+            if isinstance(story, dict) and story is not None
+            else current.get("editorial_status", "draft")
+        ),
+        "cover_image": (cover or {}).get("file_path", current.get("cover_image", "")),
+        "outputs": next_outputs,
+        "production": production if production is not None else current.get("production", {}),
+        "updated_at": now_iso(),
+    }
+
+
 def _update_project_outputs(
     project_id: str,
     *,
@@ -110,33 +162,18 @@ def _update_project_outputs(
     story_revisions: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     def updater(current: Dict[str, Any]) -> Dict[str, Any]:
-        current_outputs = _safe_dict(current.get("outputs", {}))
-
-        next_outputs = {
-            **current_outputs,
-            "covers": cover if cover is not None else current_outputs.get("covers"),
-            "epub": ebook if ebook is not None else current_outputs.get("epub", {}),
-            "audiobook": audiobook if audiobook is not None else current_outputs.get("audiobook", {}),
-            "video": video if video is not None else current_outputs.get("video", {}),
-            "guide": guide if guide is not None else current_outputs.get("guide"),
-        }
-
-        return {
-            **current,
-            "story": story if story is not None else current.get("story", {}),
-            "language_variants": language_variants if language_variants is not None else current.get("language_variants", {}),
-            "story_revisions": story_revisions if story_revisions is not None else current.get("story_revisions", {}),
-            "editorial_status": (
-                str(story.get("editorial_status") or "draft")
-                if isinstance(story, dict) and story is not None
-                else current.get("editorial_status", "draft")
-            ),
-            "cover_image": (cover or {}).get("file_path", current.get("cover_image", "")),
-            "outputs": next_outputs,
-            "production": production if production is not None else current.get("production", {}),
-            "updated_at": now_iso(),
-        }
-
+        return _build_project_outputs_snapshot(
+            current,
+            story=story,
+            language_variants=language_variants,
+            cover=cover,
+            ebook=ebook,
+            audiobook=audiobook,
+            video=video,
+            guide=guide,
+            production=production,
+            story_revisions=story_revisions,
+        )
     return update_json_item(PROJECTS_FILE, project_id, updater)
 
 
@@ -366,6 +403,7 @@ def collect_abandoned_production_staging(
         return []
     removed: List[str] = []
     now = time.time()
+    protected_run_ids = {path.stem for path in list_incomplete_journals(APP_CONFIG.storage_root.expanduser().resolve())}
     for candidate in sorted(staging_base.iterdir()):
         if candidate.is_symlink() or not candidate.is_dir():
             continue
@@ -378,6 +416,8 @@ def collect_abandoned_production_staging(
             if not isinstance(manifest, dict):
                 continue
             run_id = str(manifest.get("run_id") or "")
+            if run_id in protected_run_ids:
+                continue
             project_id = str(manifest.get("project_id") or "").strip()
             created_at = float(manifest.get("created_at_epoch") or 0)
             if run_id != candidate.name or not project_id or created_at <= 0:
@@ -470,11 +510,17 @@ def _commit_project_exports(staging_root: Path, project_id: str, run_id: str) ->
     had_previous = destination.exists()
     if had_previous:
         os.replace(destination, backup)
+        fsync_directory(destination.parent)
+        fsync_directory(backup.parent)
     try:
         os.replace(staged, destination)
+        fsync_directory(destination.parent)
+        fsync_directory(staged.parent)
     except Exception:
         if had_previous and backup.exists():
             os.replace(backup, destination)
+            fsync_directory(destination.parent)
+            fsync_directory(backup.parent)
         raise
     return [(destination, backup if had_previous else None)]
 
@@ -527,6 +573,7 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
     project_metadata_committed = False
     production_run_recorded = False
     revision_ledger_commit_state = "not_started"
+    transaction_journal_path: Path | None = None
 
     mode = str(payload.get("mode", "auto")).strip().lower()
     if mode not in {"auto", "manual"}:
@@ -604,9 +651,15 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
                 state = "story_ready"
                 _append_log(logs, "Texto disponível para revisão; saídas multimédia não foram geradas por falta de aprovação explícita.")
 
-        # The project export directory is swapped only after every requested stage succeeds.
-        committed = _commit_project_exports(staging_root, project_id, run_id)
-        result = _rewrite_staged_paths(result, staging_root, APP_CONFIG.storage_root.expanduser().resolve())
+        # Freeze the exact before/after states and durably journal them before the first live swap.
+        storage_root = APP_CONFIG.storage_root.expanduser().resolve()
+        live_exports = resolve_storage_path("exports", project_id)
+        staged_exports = staging_root / "exports" / project_id
+        backup_exports = staging_root / "rollback" / "project-exports"
+        old_exports_manifest = export_tree_manifest(live_exports)
+        staged_exports_manifest = export_tree_manifest(staged_exports)
+        new_exports_manifest = staged_exports_manifest if staged_exports_manifest["exists"] else old_exports_manifest
+        result = _rewrite_staged_paths(result, staging_root, storage_root)
         production_summary = {
             "run_id": run_id,
             "mode": mode,
@@ -616,10 +669,11 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
             "logs": logs,
             "summary": result.get("summary", {}),
             "completed_at": now_iso(),
-            "artifact_commit": "committed" if committed else "no_project_artifacts_requested",
+            "artifact_commit": "committed" if staged_exports_manifest["exists"] else "no_project_artifacts_requested",
+            "transaction_journal_id": run_id,
         }
-        updated_project = _update_project_outputs(
-            project_id,
+        new_project = _build_project_outputs_snapshot(
+            project,
             story=result.get("story"),
             language_variants=result.get("language_variants"),
             cover=result.get("cover"),
@@ -630,8 +684,27 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
             production=production_summary,
             story_revisions=result.get("story_revisions"),
         )
-        project_metadata_committed = True
-        append_json_item(PRODUCTION_RUNS_FILE, {
+        live_ledger_path = storage_root / "story-revisions.jsonl"
+        staged_ledger_path = staging_root / "story-revisions.jsonl"
+        live_ledger_records = []
+        if live_ledger_path.is_file():
+            verify_story_revision_ledger(storage_root)
+            live_ledger_records = [
+                json.loads(line) for line in live_ledger_path.read_text(encoding="utf-8").splitlines() if line.strip()
+            ]
+        staged_ledger_records = []
+        if staged_ledger_path.is_file():
+            verify_story_revision_ledger(staging_root)
+            staged_ledger_records = [
+                json.loads(line) for line in staged_ledger_path.read_text(encoding="utf-8").splitlines() if line.strip()
+            ]
+        baseline_revision_ids = {item["revision_id"] for item in live_ledger_records}
+        expected_revisions = [
+            {"revision_id": item["revision_id"], "record_hash": item["record_hash"]}
+            for item in staged_ledger_records
+            if item.get("project_id") == project_id and item["revision_id"] not in baseline_revision_ids
+        ]
+        run_record = {
             "id": run_id,
             "project_id": project_id,
             "mode": mode,
@@ -639,37 +712,64 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
             "runtime_slug": runtime.get("slug", ""),
             "runtime_name": runtime.get("name", ""),
             "logs": logs,
-            "artifact_commit": "committed" if committed else "no_project_artifacts_requested",
+            "artifact_commit": production_summary["artifact_commit"],
             "revision_ledger_commit": "pending",
             "created_at": now_iso(),
+        }
+        transaction_journal_path = write_journal(storage_root, {
+            "run_id": run_id,
+            "project_id": project_id,
+            "phase": "prepared",
+            "intended_state": state,
+            "staging_relative_path": (staging_root.relative_to(storage_root)).as_posix(),
+            "exports_relative_path": live_exports.relative_to(storage_root).as_posix(),
+            "backup_relative_path": backup_exports.relative_to(storage_root).as_posix(),
+            "had_previous_exports": old_exports_manifest["exists"],
+            "old_exports_manifest": old_exports_manifest,
+            "new_exports_manifest": new_exports_manifest,
+            "old_project": project,
+            "new_project": new_project,
+            "old_project_sha256": snapshot_sha256(project),
+            "new_project_sha256": snapshot_sha256(new_project),
+            "expected_revisions": expected_revisions,
+            "run_record": run_record,
+            "created_at": now_iso(),
+            "directory_fsync_supported": os.name != "nt",
         })
+        update_journal(transaction_journal_path, {"phase": "swap_started"})
+        committed = _commit_project_exports(staging_root, project_id, run_id)
+        actual_exports_manifest = export_tree_manifest(live_exports)
+        if actual_exports_manifest["sha256"] != new_exports_manifest["sha256"]:
+            raise ProductionJournalError("production_journal_export_swap_hash_mismatch")
+        update_journal(transaction_journal_path, {"phase": "exports_swapped"})
+        def commit_project_snapshot(current: Dict[str, Any]) -> Dict[str, Any]:
+            current_hash = snapshot_sha256(current)
+            if current_hash == snapshot_sha256(new_project):
+                return current
+            if current_hash != snapshot_sha256(project):
+                raise ProductionJournalError("production_journal_project_metadata_diverged")
+            return new_project
+        updated_project = update_json_item(PROJECTS_FILE, project_id, commit_project_snapshot)
+        project_metadata_committed = True
+        append_json_item(PRODUCTION_RUNS_FILE, run_record)
         production_run_recorded = True
-        if staging_root:
-            revision_ledger_commit_state = "committing"
-            commit_staged_story_revisions(
-                APP_CONFIG.storage_root.expanduser().resolve(),
-                staging_root,
-                project_id=project_id,
-            )
-            revision_ledger_commit_state = "committed"
-        else:
-            revision_ledger_commit_state = "not_required"
-        try:
-            update_json_item(
-                PRODUCTION_RUNS_FILE,
-                run_id,
-                lambda current: {**current, "revision_ledger_commit": "committed", "updated_at": now_iso()},
-            )
-        except Exception as run_update_error:
-            # The project, exports and revision ledger are already committed.
-            # Do not roll them back and create a phantom revision because a
-            # secondary run-index status update failed.
-            _append_log(logs, f"Ledger commit concluído; atualização do índice de runs pendente: {run_update_error}", level="warning")
+        update_journal(transaction_journal_path, {"phase": "metadata_committed", "production_run_recorded": True})
+        revision_ledger_commit_state = "committing"
+        commit_staged_story_revisions(storage_root, staging_root, project_id=project_id)
+        revision_ledger_commit_state = "committed"
+        _verify_expected_revisions(storage_root, expected_revisions)
+        update_journal(transaction_journal_path, {"phase": "ledger_committed"})
+        update_json_item(
+            PRODUCTION_RUNS_FILE,
+            run_id,
+            lambda current: {**current, "revision_ledger_commit": "committed", "reconciliation": {"outcome": "committed", "journal_id": run_id}, "updated_at": now_iso()},
+        )
+        update_journal(transaction_journal_path, {"phase": "resolved_commit", "resolved_at": now_iso()})
+        archive_journal(storage_root, transaction_journal_path, "committed")
         for _, backup in committed:
             if backup and backup.exists():
                 shutil.rmtree(backup, ignore_errors=True)
         if staging_root.exists():
-            _write_staging_manifest(staging_root, run_id=run_id, project_id=project_id, state="completed")
             shutil.rmtree(staging_root, ignore_errors=True)
         return {
             "ok": True,
@@ -687,6 +787,25 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
         }
 
     except Exception as exc:
+        if transaction_journal_path is not None:
+            if transaction_journal_path.exists():
+                try:
+                    update_journal(transaction_journal_path, {
+                        "last_error": str(exc)[:1000],
+                        "last_error_at": now_iso(),
+                    })
+                    _reconcile_one_production_journal(transaction_journal_path, lock_held=True)
+                except Exception as recovery_error:
+                    try:
+                        if transaction_journal_path.exists():
+                            update_journal(transaction_journal_path, {
+                                "reconciliation_error": str(recovery_error)[:1000],
+                                "reconciliation_error_at": now_iso(),
+                            })
+                    except Exception:
+                        pass
+                    _append_log(logs, f"Transação preservada para reconciliação fail-closed: {recovery_error}", level="error")
+            raise
         if committed and staging_root:
             try:
                 _rollback_committed_exports(committed, staging_root, project_id)
@@ -772,11 +891,312 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
 
 
 
+
+def _read_verified_ledger_records(storage_root: Path) -> List[Dict[str, Any]]:
+    ledger_path = storage_root / "story-revisions.jsonl"
+    if not ledger_path.is_file():
+        return []
+    verify_story_revision_ledger(storage_root)
+    return [
+        json.loads(line)
+        for line in ledger_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+
+def _verify_expected_revisions(storage_root: Path, expected: List[Dict[str, str]]) -> None:
+    records = _read_verified_ledger_records(storage_root)
+    by_id = {item.get("revision_id"): item for item in records}
+    for expected_record in expected:
+        actual = by_id.get(expected_record.get("revision_id"))
+        if not actual or actual.get("record_hash") != expected_record.get("record_hash"):
+            raise ProductionJournalError("production_journal_expected_revision_not_verified")
+
+
+def _upsert_reconciled_run(record: Dict[str, Any]) -> None:
+    run_id = str(record.get("id") or "")
+    runs = read_json(PRODUCTION_RUNS_FILE, [])
+    if isinstance(runs, list) and any(str(item.get("id")) == run_id for item in runs if isinstance(item, dict)):
+        update_json_item(
+            PRODUCTION_RUNS_FILE,
+            run_id,
+            lambda current: {**current, **record},
+        )
+    else:
+        append_json_item(PRODUCTION_RUNS_FILE, record)
+
+
+def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = False) -> Dict[str, Any]:
+    storage_root = APP_CONFIG.storage_root.expanduser().resolve()
+    if not journal_path.exists():
+        return {"run_id": journal_path.stem, "outcome": "already_resolved"}
+    journal = read_journal(journal_path)
+    run_id = str(journal["run_id"])
+    project_id = str(journal.get("project_id") or "").strip()
+    if (
+        not project_id
+        or "/" in project_id
+        or "\\" in project_id
+        or project_id in {".", ".."}
+        or journal_path.name != run_id + ".json"
+    ):
+        raise ProductionJournalError("production_journal_identity_mismatch")
+    expected_staging = f"temp/production-staging/{run_id}"
+    expected_exports = f"exports/{project_id}"
+    expected_backup = f"{expected_staging}/rollback/project-exports"
+    if journal.get("staging_relative_path") != expected_staging or journal.get("exports_relative_path") != expected_exports or journal.get("backup_relative_path") != expected_backup:
+        raise ProductionJournalError("production_journal_path_identity_mismatch")
+    staging_root = resolve_relative_path(storage_root, expected_staging, expected_prefix="temp")
+    live_exports = resolve_relative_path(storage_root, expected_exports, expected_prefix="exports")
+    backup_exports = resolve_relative_path(storage_root, expected_backup, expected_prefix="temp")
+    old_project = journal.get("old_project")
+    new_project = journal.get("new_project")
+    if not isinstance(old_project, dict) or not isinstance(new_project, dict):
+        raise ProductionJournalError("production_journal_project_snapshot_missing")
+    if snapshot_sha256(old_project) != journal.get("old_project_sha256") or snapshot_sha256(new_project) != journal.get("new_project_sha256"):
+        raise ProductionJournalError("production_journal_project_snapshot_hash_mismatch")
+    if str(old_project.get("id")) != project_id or str(new_project.get("id")) != project_id:
+        raise ProductionJournalError("production_journal_project_identity_mismatch")
+    old_manifest = journal.get("old_exports_manifest")
+    new_manifest = journal.get("new_exports_manifest")
+    if not isinstance(old_manifest, dict) or not isinstance(new_manifest, dict):
+        raise ProductionJournalError("production_journal_export_manifest_missing")
+    expected_revisions = journal.get("expected_revisions")
+    if not isinstance(expected_revisions, list) or any(
+        not isinstance(item, dict) or not isinstance(item.get("revision_id"), str) or not isinstance(item.get("record_hash"), str)
+        for item in expected_revisions
+    ):
+        raise ProductionJournalError("production_journal_revision_manifest_invalid")
+
+    with (nullcontext() if lock_held else project_write_lock(project_id)):
+        if not journal_path.exists():
+            return {"run_id": run_id, "outcome": "already_resolved"}
+        journal = read_journal(journal_path)
+        current_project = _get_project(project_id)
+        if not current_project:
+            raise ProductionJournalError("production_journal_project_missing")
+        current_project_hash = snapshot_sha256(current_project)
+        old_project_hash = journal["old_project_sha256"]
+        new_project_hash = journal["new_project_sha256"]
+        current_production = _safe_dict(current_project.get("production"))
+        current_reconciliation = _safe_dict(current_production.get("reconciliation"))
+        rollback_marker_present = (
+            current_reconciliation.get("journal_id") == run_id
+            and current_reconciliation.get("outcome") == "restored_previous_state"
+        )
+        # A rollback marker is not a substitute for proving the project snapshot.
+        # Only production metadata and updated_at may differ from the journal's old snapshot.
+        current_project_without_runtime = dict(current_project)
+        old_project_without_runtime = dict(old_project)
+        current_project_without_runtime.pop("production", None)
+        current_project_without_runtime.pop("updated_at", None)
+        old_project_without_runtime.pop("production", None)
+        old_project_without_runtime.pop("updated_at", None)
+        rollback_marker_applied = (
+            rollback_marker_present
+            and current_project_without_runtime == old_project_without_runtime
+        )
+        if current_project_hash not in {old_project_hash, new_project_hash} and not rollback_marker_applied:
+            raise ProductionJournalError(
+                "production_journal_live_project_hash_diverged "
+                "(rollback marker does not prove old project fields)"
+            )
+        live_manifest = export_tree_manifest(live_exports)
+        stage_manifest = export_tree_manifest(staging_root / "exports" / project_id) if staging_root.exists() else {"exists": False, "entries": [], "sha256": "absent"}
+        backup_manifest = export_tree_manifest(backup_exports)
+        live_hash = live_manifest["sha256"]
+        old_hash = old_manifest.get("sha256")
+        new_hash = new_manifest.get("sha256")
+        if not isinstance(old_hash, str) or not isinstance(new_hash, str):
+            raise ProductionJournalError("production_journal_export_hash_missing")
+        live_records = _read_verified_ledger_records(storage_root)
+        live_by_id = {item.get("revision_id"): item for item in live_records}
+        expected_present = []
+        for item in expected_revisions:
+            found = live_by_id.get(item["revision_id"])
+            if found and found.get("record_hash") != item["record_hash"]:
+                raise ProductionJournalError("production_journal_live_ledger_hash_diverged")
+            expected_present.append(found is not None)
+        if any(expected_present) and not all(expected_present):
+            raise ProductionJournalError("production_journal_partial_ledger_commit")
+        ledger_committed = bool(expected_revisions) and all(expected_present)
+        if expected_revisions and not ledger_committed and not rollback_marker_applied:
+            if not staging_root.exists():
+                raise ProductionJournalError("production_journal_staged_ledger_missing")
+            staged_records = _read_verified_ledger_records(staging_root)
+            staged_by_id = {item.get("revision_id"): item for item in staged_records}
+            for item in expected_revisions:
+                staged = staged_by_id.get(item["revision_id"])
+                if not staged or staged.get("record_hash") != item["record_hash"] or staged.get("project_id") != project_id:
+                    raise ProductionJournalError("production_journal_staged_ledger_hash_diverged")
+
+        phase = str(journal.get("phase") or "")
+        commit_proven = (
+            live_hash == new_hash
+            and current_project_hash in {old_project_hash, new_project_hash}
+            and (
+                ledger_committed
+                or not expected_revisions
+                or staging_root.exists()
+            )
+            and (
+                old_hash != new_hash
+                or current_project_hash == new_project_hash
+                or phase in {"exports_swapped", "metadata_committed", "ledger_committed", "resolved_commit"}
+            )
+        )
+        rollback_proven = (
+            rollback_marker_applied
+            and live_hash == old_hash
+            and not ledger_committed
+        ) or (
+            live_hash == old_hash
+            and current_project_hash == old_project_hash
+            and not ledger_committed
+        ) or (
+            not live_manifest["exists"]
+            and backup_manifest["sha256"] == old_hash
+            and backup_manifest["exists"]
+            and stage_manifest["sha256"] == new_hash
+            and current_project_hash == old_project_hash
+            and not ledger_committed
+        )
+
+        if commit_proven:
+            if current_project_hash == old_project_hash:
+                update_json_item(
+                    PROJECTS_FILE,
+                    project_id,
+                    lambda current: new_project if snapshot_sha256(current) == old_project_hash else (
+                        current if snapshot_sha256(current) == new_project_hash
+                        else (_ for _ in ()).throw(ProductionJournalError("production_journal_project_changed_during_recovery"))
+                    ),
+                )
+            if expected_revisions and not ledger_committed:
+                commit_staged_story_revisions(storage_root, staging_root, project_id=project_id)
+            _verify_expected_revisions(storage_root, expected_revisions)
+            run_record = dict(journal.get("run_record") or {})
+            if not run_record:
+                raise ProductionJournalError("production_journal_run_record_missing")
+            run_record.update({
+                "state": journal.get("intended_state", "completed"),
+                "revision_ledger_commit": "committed",
+                "reconciliation": {"outcome": "completed_commit", "journal_id": run_id, "reconciled_at": now_iso()},
+                "updated_at": now_iso(),
+            })
+            _upsert_reconciled_run(run_record)
+            update_journal(journal_path, {"phase": "resolved_commit", "resolved_at": now_iso(), "reconciliation_outcome": "completed_commit"})
+            archive_journal(storage_root, journal_path, "committed")
+            if staging_root.exists():
+                shutil.rmtree(staging_root, ignore_errors=True)
+            return {"run_id": run_id, "outcome": "completed_commit"}
+
+        if rollback_proven:
+            if not live_manifest["exists"] and backup_manifest["exists"]:
+                live_exports.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(backup_exports, live_exports)
+                fsync_directory(live_exports.parent)
+                fsync_directory(backup_exports.parent)
+            restored_manifest = export_tree_manifest(live_exports)
+            if restored_manifest["sha256"] != old_hash:
+                raise ProductionJournalError("production_journal_rollback_verification_failed")
+            run_record = dict(journal.get("run_record") or {})
+            if not run_record:
+                raise ProductionJournalError("production_journal_run_record_missing")
+            run_record.update({
+                "state": "failed",
+                "revision_ledger_commit": "not_committed",
+                "staging_cleanup_ok": True,
+                "reconciliation": {"outcome": "restored_previous_state", "journal_id": run_id, "reconciled_at": now_iso()},
+                "logs": list(run_record.get("logs") or []) + [{
+                    "at": now_iso(), "level": "warning",
+                    "message": "Startup reconciliation restored the proven pre-transaction state.",
+                }],
+                "updated_at": now_iso(),
+            })
+            _upsert_reconciled_run(run_record)
+            if not rollback_marker_applied:
+                update_json_item(
+                    PROJECTS_FILE,
+                    project_id,
+                    lambda current: {
+                        **current,
+                        "production": {
+                            "run_id": run_id,
+                            "state": "failed",
+                            "staging_cleanup_ok": True,
+                            "reconciliation": {
+                                "outcome": "restored_previous_state",
+                                "journal_id": run_id,
+                                "reconciled_at": now_iso(),
+                            },
+                        },
+                        "updated_at": now_iso(),
+                    } if snapshot_sha256(current) == old_project_hash else (
+                        current if (
+                            _safe_dict(_safe_dict(current.get("production")).get("reconciliation")).get("journal_id") == run_id
+                            and _safe_dict(_safe_dict(current.get("production")).get("reconciliation")).get("outcome") == "restored_previous_state"
+                        ) else (_ for _ in ()).throw(ProductionJournalError("production_journal_project_changed_during_rollback"))
+                    ),
+                )
+            # Preserve staging before archive: the collector only sees the disposable root.
+            update_journal(journal_path, {
+                "phase": "resolved_rollback",
+                "resolved_at": journal.get("resolved_at") or now_iso(),
+                "reconciliation_outcome": "restored_previous_state",
+            })
+            evidence_root = storage_root / "temp" / "production-staging-evidence"
+            evidence_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            try:
+                os.chmod(evidence_root, 0o700)
+            except OSError:
+                pass
+            evidence_path = evidence_root / run_id
+            if staging_root.exists():
+                if evidence_path.exists():
+                    raise ProductionJournalError("production_journal_evidence_collision")
+                os.replace(staging_root, evidence_path)
+                fsync_directory(evidence_root)
+                fsync_directory(staging_root.parent)
+            elif evidence_path.exists() and (evidence_path.is_symlink() or not evidence_path.is_dir()):
+                raise ProductionJournalError("production_journal_evidence_path_unsafe")
+            archive_journal(storage_root, journal_path, "rolled-back")
+            return {"run_id": run_id, "outcome": "restored_previous_state"}
+
+        raise ProductionJournalError("production_journal_state_ambiguous_fail_closed")
+
+
+def reconcile_incomplete_production_transactions() -> List[Dict[str, Any]]:
+    storage_root = APP_CONFIG.storage_root.expanduser().resolve()
+    outcomes = []
+    for journal_path in list_incomplete_journals(storage_root):
+        try:
+            outcomes.append(_reconcile_one_production_journal(journal_path))
+        except ProductionJournalError as exc:
+            project_id = "unknown"
+            try:
+                candidate = json.loads(journal_path.read_text(encoding="utf-8"))
+                if isinstance(candidate, dict) and isinstance(candidate.get("project_id"), str):
+                    project_id = candidate["project_id"]
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                pass
+            raise ProductionJournalError(
+                "production_reconciliation_blocked "
+                f"journal={journal_path} project={project_id} reason={exc}. "
+                "Action: preserve this journal, project exports, backups and evidence; "
+                "inspect the journal and matching hashes, then perform a reviewed recovery. "
+                "Do not delete or rewrite evidence automatically."
+            ) from exc
+    return outcomes
+
+
+
 def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """Serialize every production transaction for this project across processes."""
     normalized_project_id = str(project_id or "").strip()
     if not normalized_project_id:
         raise ValueError("project_id_required_for_production")
+    reconcile_incomplete_production_transactions()
     collect_abandoned_production_staging()
     with project_write_lock(normalized_project_id):
         # The project snapshot is intentionally loaded only after acquiring the lock.

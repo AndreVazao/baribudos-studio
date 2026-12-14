@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List
 
@@ -52,12 +54,37 @@ def read_json(relative_path: str, fallback: Any = None) -> Any:
 
 
 def write_json(relative_path: str, value: Any) -> Any:
+    """Durably replace JSON metadata without exposing a truncated destination."""
     path = _normalize_path(relative_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(value, ensure_ascii=False, indent=2),
-        encoding="utf-8",
+    payload = (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=path.name + ".", suffix=".tmp", dir=str(path.parent)
     )
+    try:
+        if path.exists():
+            try:
+                os.fchmod(descriptor, path.stat().st_mode & 0o777)
+            except (AttributeError, OSError):
+                pass
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_name, path)
+        if os.name != "nt":
+            try:
+                directory_fd = os.open(str(path.parent), os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            except OSError:
+                # Some filesystems/platforms do not support directory fsync.
+                pass
+    finally:
+        if os.path.exists(temporary_name):
+            os.unlink(temporary_name)
     return value
 
 
