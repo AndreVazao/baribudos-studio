@@ -7,13 +7,17 @@ import subprocess
 from pathlib import Path
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def apply_windows_acl(path: str | Path, *, recursive: bool = False, directory: bool = False) -> bool:
     """Restrict a controlled path to the current Windows account using icacls.
 
     Returns False on non-Windows platforms; those platforms are not evidence of
     Windows ACL behavior. The caller must fail closed when this returns/raises.
     """
-    if os.name != "nt":
+    if not _is_windows():
         return False
     target = Path(path).expanduser()
     if not target.exists():
