@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import tempfile
@@ -312,24 +313,54 @@ def _prepare_staging_root(run_id: str, project_id: str) -> Path:
     return staging_root
 
 
-def _staged_artifacts(staging_root: Path) -> List[Dict[str, Any]]:
+def _snapshot_staged_artifacts(staging_root: Path) -> Dict[str, str]:
+    baseline: Dict[str, str] = {}
+    export_root = staging_root / "exports"
+    if not export_root.exists():
+        return baseline
+    for path in export_root.rglob("*"):
+        if path.is_file():
+            try:
+                baseline[path.relative_to(export_root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError:
+                continue
+    return baseline
+
+
+def _staged_artifacts(staging_root: Path, baseline: Dict[str, str] | None = None) -> List[Dict[str, Any]]:
+    baseline = baseline or {}
     artifacts: List[Dict[str, Any]] = []
-    for area_name in ("exports", "rollback"):
-        area_root = staging_root / area_name
-        if not area_root.exists():
-            continue
-        for path in sorted(area_root.rglob("*")):
+    export_root = staging_root / "exports"
+    if export_root.exists():
+        for path in sorted(export_root.rglob("*")):
+            if not path.is_file():
+                continue
+            try:
+                relative = path.relative_to(export_root).as_posix()
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                if baseline.get(relative) == digest:
+                    continue
+                artifacts.append({
+                    "staged_path": str(path),
+                    "relative_path": f"exports/{relative}",
+                    "size_bytes": path.stat().st_size,
+                    "sha256": digest,
+                })
+            except OSError:
+                artifacts.append({"staged_path": str(path), "relative_path": "", "size_bytes": 0})
+    failed_new = staging_root / "rollback" / "failed-new-project-exports"
+    if failed_new.exists():
+        for path in sorted(failed_new.rglob("*")):
             if path.is_file():
                 try:
                     artifacts.append({
                         "staged_path": str(path),
-                        "relative_path": f"{area_name}/{path.relative_to(area_root).as_posix()}",
+                        "relative_path": f"rollback/failed-new-project-exports/{path.relative_to(failed_new).as_posix()}",
                         "size_bytes": path.stat().st_size,
                     })
                 except OSError:
                     artifacts.append({"staged_path": str(path), "relative_path": "", "size_bytes": 0})
     return artifacts
-
 
 def _commit_project_exports(staging_root: Path, project_id: str, run_id: str) -> List[tuple[Path, Path | None]]:
     staged = (staging_root / "exports" / project_id).resolve()
@@ -402,6 +433,7 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
     logs: List[Dict[str, Any]] = []
     state = "running"
     staging_root: Path | None = None
+    baseline_artifacts: Dict[str, str] = {}
     committed: List[tuple[Path, Path | None]] = []
 
     mode = str(payload.get("mode", "auto")).strip().lower()
@@ -413,6 +445,7 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
 
     try:
         staging_root = _prepare_staging_root(run_id, project_id)
+        baseline_artifacts = _snapshot_staged_artifacts(staging_root)
         _append_log(logs, "Artefactos direcionados para staging isolado; outputs do projeto permanecem inalterados até ao commit final.")
         with storage_root_context(staging_root):
             if mode == "auto":
@@ -542,7 +575,7 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
                 _append_log(logs, "Commit revertido; os outputs anteriores foram restaurados.", level="warning")
             except Exception as rollback_error:
                 _append_log(logs, f"Falha no rollback dos outputs: {rollback_error}", level="error")
-        partial_artifacts = _staged_artifacts(staging_root) if staging_root and staging_root.exists() else []
+        partial_artifacts = _staged_artifacts(staging_root, baseline_artifacts) if staging_root and staging_root.exists() else []
         state = "failed"
         _append_log(logs, f"Falha no pipeline: {exc}", level="error")
         cleanup_ok = True
