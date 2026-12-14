@@ -277,12 +277,12 @@ def setup_local_ai_installer(payload: Dict[str, Any] | None = None) -> Dict[str,
 
     if os_name == "windows":
         _write_script(scripts_root / "setup-local-ai.bat", _build_windows_setup_bat(paths))
-        _write_script(scripts_root / "start-comfyui.bat", _build_windows_start_comfy_bat(paths))
-        _write_script(scripts_root / "start-automatic1111.bat", _build_windows_start_a1111_bat(paths))
+        (scripts_root / "start-comfyui.bat").unlink(missing_ok=True)
+        (scripts_root / "start-automatic1111.bat").unlink(missing_ok=True)
     else:
         _write_script(scripts_root / "setup-local-ai.sh", _build_linux_setup_sh(paths), executable=True)
-        _write_script(scripts_root / "start-comfyui.sh", _build_linux_start_comfy_sh(paths), executable=True)
-        _write_script(scripts_root / "start-automatic1111.sh", _build_linux_start_a1111_sh(paths), executable=True)
+        (scripts_root / "start-comfyui.sh").unlink(missing_ok=True)
+        (scripts_root / "start-automatic1111.sh").unlink(missing_ok=True)
 
     status = _initial_status(paths, os_name)
     write_json(LOCAL_AI_STATUS_FILE, status)
