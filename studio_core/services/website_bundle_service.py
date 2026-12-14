@@ -81,6 +81,8 @@ def _validate_referenced_project_readiness(group: Dict[str, Any]) -> None:
         if project is None and product_id:
             project = projects_by_id.get(product_id)
         if project is None:
+            if project_id or _normalize_text(item.get("source_project_id")) or _normalize_text(item.get("type")).lower() == "project":
+                raise ValueError(f"bundle_project_reference_missing:{project_id or product_id}:{index}")
             continue
         package = build_publication_package(project)
         if not isinstance(package, dict) or package.get("ready_for_publish") is not True:
