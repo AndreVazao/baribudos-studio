@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
+from pathlib import Path
 from typing import Any, Dict, List
 from uuid import uuid4
 
-from studio_core.core.config import APP_CONFIG
+from studio_core.core.config import APP_CONFIG, storage_root_context
 from studio_core.core.models import now_iso
 from studio_core.core.storage import append_json_item, read_json, update_json_item
 from studio_core.services.audiobook_service import build_audiobook
@@ -289,6 +293,95 @@ def _run_manual_outputs(
     return result
 
 
+def _prepare_staging_root(run_id: str) -> Path:
+    storage_root = APP_CONFIG.storage_root.expanduser().resolve()
+    staging_root = storage_root / "temp" / "production-staging" / run_id
+    staging_root.mkdir(parents=True, exist_ok=False)
+    for folder in ("data", "uploads", "assets", "voices", "covers"):
+        source = storage_root / folder
+        target = staging_root / folder
+        if source.is_dir():
+            shutil.copytree(source, target, dirs_exist_ok=True)
+        else:
+            target.mkdir(parents=True, exist_ok=True)
+    (staging_root / "exports").mkdir(parents=True, exist_ok=True)
+    return staging_root
+
+
+def _staged_artifacts(staging_root: Path) -> List[Dict[str, Any]]:
+    export_root = staging_root / "exports"
+    artifacts: List[Dict[str, Any]] = []
+    if not export_root.exists():
+        return artifacts
+    for path in sorted(export_root.rglob("*")):
+        if path.is_file():
+            try:
+                artifacts.append({
+                    "staged_path": str(path),
+                    "relative_path": path.relative_to(export_root).as_posix(),
+                    "size_bytes": path.stat().st_size,
+                })
+            except OSError:
+                artifacts.append({"staged_path": str(path), "relative_path": "", "size_bytes": 0})
+    return artifacts
+
+
+def _commit_project_exports(staging_root: Path, project_id: str, run_id: str) -> List[tuple[Path, Path | None]]:
+    staged = staging_root / "exports" / project_id
+    if not staged.is_dir():
+        return []
+    storage_root = APP_CONFIG.storage_root.expanduser().resolve()
+    destination = storage_root / "exports" / project_id
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    backup_root = staging_root / "rollback"
+    backup_root.mkdir(parents=True, exist_ok=True)
+    backup = backup_root / f"project-{project_id}"
+    had_previous = destination.exists()
+    if had_previous:
+        os.replace(destination, backup)
+    try:
+        os.replace(staged, destination)
+    except Exception:
+        if had_previous and backup.exists():
+            os.replace(backup, destination)
+        raise
+    return [(destination, backup if had_previous else None)]
+
+
+def _rollback_committed_exports(committed: List[tuple[Path, Path | None]], staging_root: Path, project_id: str) -> None:
+    for destination, backup in reversed(committed):
+        if destination.exists():
+            restore_staging = staging_root / "rollback" / f"failed-new-{project_id}"
+            restore_staging.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(destination, restore_staging)
+        if backup and backup.exists():
+            os.replace(backup, destination)
+
+
+def _rewrite_staged_paths(value: Any, staging_root: Path, storage_root: Path) -> Any:
+    if isinstance(value, dict):
+        rewritten: Dict[str, Any] = {}
+        for key, item in value.items():
+            if key in {"file_path", "path", "badge_file_path"} and isinstance(item, str) and item:
+                try:
+                    source = Path(item).resolve()
+                    relative = source.relative_to(staging_root.resolve())
+                    if relative.parts and relative.parts[0] == "exports":
+                        if len(relative.parts) > 1 and relative.parts[1] == "age-badges":
+                            continue
+                        rewritten[key] = str((storage_root / relative).resolve())
+                    else:
+                        rewritten[key] = item
+                except (OSError, ValueError):
+                    rewritten[key] = item
+            else:
+                rewritten[key] = _rewrite_staged_paths(item, staging_root, storage_root)
+        return rewritten
+    if isinstance(value, list):
+        return [_rewrite_staged_paths(item, staging_root, storage_root) for item in value]
+    return value
+
+
 def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = payload or {}
     project = _get_project(project_id)
@@ -299,6 +392,8 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
     run_id = str(uuid4())
     logs: List[Dict[str, Any]] = []
     state = "running"
+    staging_root: Path | None = None
+    committed: List[tuple[Path, Path | None]] = []
 
     mode = str(payload.get("mode", "auto")).strip().lower()
     if mode not in {"auto", "manual"}:
@@ -308,46 +403,42 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
     _append_log(logs, f"Runtime carregado: {runtime.get('name', '')} ({runtime.get('slug', '')}).")
 
     try:
-        if mode == "auto":
-            _append_log(logs, "A executar factory engine automática.")
-            result = run_project_factory_engine(
-                runtime=runtime,
-                project=project,
-                payload={
-                    "createStory": payload.get("createStory", True),
-                    "createCover": payload.get("createCover", True),
-                    "createEpub": payload.get("createEpub", True),
-                    "createAudiobook": payload.get("createAudiobook", True),
-                    "createSeries": payload.get("createSeries", True),
-                    "createGuide": payload.get("createGuide", True),
-                    "languages": payload.get("languages"),
-                    "age_range": payload.get("age_range", ""),
-                    "protagonist": payload.get("protagonist", ""),
-                    "value_theme": payload.get("value_theme", ""),
-                    "creative_brief": payload.get("creative_brief") or payload.get("prompt") or payload.get("premise", ""),
-                },
-            )
-            story_revisions = dict(project.get("story_revisions", {}) or {})
-            if bool(payload.get("createStory", True)):
-                story_revisions = _persist_story_revisions(project, _safe_dict(result.get("story_variants")))
-            result["story_revisions"] = story_revisions
-            state = "story_ready" if bool(_safe_dict(result.get("summary")).get("media_blocked")) else "completed"
-            _append_log(
-                logs,
-                "Texto gerado para revisão; produção multimédia bloqueada até aprovação editorial."
-                if state == "story_ready" else "Factory automática concluída."
-            )
-        else:
-            _append_log(logs, "A gerar story variants para modo manual.")
-            story_variants = _build_story_variants(runtime, project, payload)
-            main_language = str(project.get("language") or runtime.get("default_language") or "pt-PT").strip() or "pt-PT"
-            story_revisions = _persist_story_revisions(project, story_variants)
-            media_gate_open = False
-            if media_gate_open:
-                result = _run_manual_outputs(runtime, project, story_variants, payload, logs)
-                state = "completed"
-                _append_log(logs, "Pipeline manual concluída.")
+        staging_root = _prepare_staging_root(run_id)
+        _append_log(logs, "Artefactos direcionados para staging isolado; outputs do projeto permanecem inalterados até ao commit final.")
+        with storage_root_context(staging_root):
+            if mode == "auto":
+                _append_log(logs, "A executar factory engine automática.")
+                result = run_project_factory_engine(
+                    runtime=runtime,
+                    project=project,
+                    payload={
+                        "createStory": payload.get("createStory", True),
+                        "createCover": payload.get("createCover", True),
+                        "createEpub": payload.get("createEpub", True),
+                        "createAudiobook": payload.get("createAudiobook", True),
+                        "createSeries": payload.get("createSeries", True),
+                        "createGuide": payload.get("createGuide", True),
+                        "languages": payload.get("languages"),
+                        "age_range": payload.get("age_range", ""),
+                        "protagonist": payload.get("protagonist", ""),
+                        "value_theme": payload.get("value_theme", ""),
+                        "creative_brief": payload.get("creative_brief") or payload.get("prompt") or payload.get("premise", ""),
+                    },
+                )
+                story_revisions = dict(project.get("story_revisions", {}) or {})
+                if bool(payload.get("createStory", True)):
+                    story_revisions = _persist_story_revisions(project, _safe_dict(result.get("story_variants")))
+                result["story_revisions"] = story_revisions
+                state = "story_ready" if bool(_safe_dict(result.get("summary")).get("media_blocked")) else "completed"
+                _append_log(
+                    logs,
+                    "Texto gerado para revisão; produção multimédia bloqueada até aprovação editorial."
+                    if state == "story_ready" else "Factory automática concluída."
+                )
             else:
+                _append_log(logs, "A gerar story variants para modo manual.")
+                story_variants = _build_story_variants(runtime, project, payload)
+                story_revisions = _persist_story_revisions(project, story_variants)
                 project_title = str(project.get("title", "Projeto")).strip() or "Projeto"
                 main_language = str(project.get("language") or runtime.get("default_language") or "pt-PT").strip() or "pt-PT"
                 main_story = _safe_dict(story_variants.get(main_language, {}))
@@ -377,6 +468,9 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
                 state = "story_ready"
                 _append_log(logs, "Texto disponível para revisão; saídas multimédia não foram geradas por falta de aprovação explícita.")
 
+        # The project export directory is swapped only after every requested stage succeeds.
+        committed = _commit_project_exports(staging_root, project_id, run_id)
+        result = _rewrite_staged_paths(result, staging_root, APP_CONFIG.storage_root.expanduser().resolve())
         production_summary = {
             "run_id": run_id,
             "mode": mode,
@@ -386,8 +480,8 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
             "logs": logs,
             "summary": result.get("summary", {}),
             "completed_at": now_iso(),
+            "artifact_commit": "committed" if committed else "no_project_artifacts_requested",
         }
-
         updated_project = _update_project_outputs(
             project_id,
             story=result.get("story"),
@@ -400,7 +494,6 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
             production=production_summary,
             story_revisions=result.get("story_revisions"),
         )
-
         append_json_item(PRODUCTION_RUNS_FILE, {
             "id": run_id,
             "project_id": project_id,
@@ -409,9 +502,14 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
             "runtime_slug": runtime.get("slug", ""),
             "runtime_name": runtime.get("name", ""),
             "logs": logs,
+            "artifact_commit": "committed" if committed else "no_project_artifacts_requested",
             "created_at": now_iso(),
         })
-
+        for _, backup in committed:
+            if backup and backup.exists():
+                shutil.rmtree(backup, ignore_errors=True)
+        if staging_root.exists():
+            shutil.rmtree(staging_root, ignore_errors=True)
         return {
             "ok": True,
             "run_id": run_id,
@@ -428,10 +526,30 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
         }
 
     except Exception as exc:
+        if committed and staging_root:
+            try:
+                _rollback_committed_exports(committed, staging_root, project_id)
+                committed = []
+                _append_log(logs, "Commit revertido; os outputs anteriores foram restaurados.", level="warning")
+            except Exception as rollback_error:
+                _append_log(logs, f"Falha no rollback dos outputs: {rollback_error}", level="error")
+        partial_artifacts = _staged_artifacts(staging_root) if staging_root and staging_root.exists() else []
         state = "failed"
         _append_log(logs, f"Falha no pipeline: {exc}", level="error")
-
-        append_json_item(PRODUCTION_RUNS_FILE, {
+        cleanup_ok = True
+        if staging_root and staging_root.exists():
+            try:
+                shutil.rmtree(staging_root)
+            except OSError:
+                cleanup_ok = False
+        for item in partial_artifacts:
+            item["disposition"] = "discarded_after_failure" if cleanup_ok else "retained_in_staging"
+        _append_log(
+            logs,
+            f"Falha registada; {len(partial_artifacts)} artefacto(s) parcial(is) {'eliminado(s)' if cleanup_ok else 'mantido(s) em staging'}; outputs do projeto não foram atualizados.",
+            level="warning",
+        )
+        failure_record = {
             "id": run_id,
             "project_id": project_id,
             "mode": mode,
@@ -439,9 +557,11 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
             "runtime_slug": runtime.get("slug", ""),
             "runtime_name": runtime.get("name", ""),
             "logs": logs,
+            "partial_artifacts": partial_artifacts,
+            "staging_cleanup_ok": cleanup_ok,
             "created_at": now_iso(),
-        })
-
+        }
+        append_json_item(PRODUCTION_RUNS_FILE, failure_record)
         update_json_item(
             PROJECTS_FILE,
             project_id,
@@ -454,12 +574,13 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
                     "runtime_slug": runtime.get("slug", ""),
                     "runtime_name": runtime.get("name", ""),
                     "logs": logs,
+                    "partial_artifacts": partial_artifacts,
+                    "staging_cleanup_ok": cleanup_ok,
                     "updated_at": now_iso(),
                 },
                 "updated_at": now_iso(),
             },
         )
-
         raise
 
 
