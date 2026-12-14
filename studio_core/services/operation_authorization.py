@@ -61,6 +61,10 @@ def classify_operation(method: str, path: str, tag: str) -> str:
     """Return a stable audit class: read, write, production, publication, administration."""
     method = str(method or "").upper()
     lowered = str(path or "").lower()
+    if tag == "users" and method == "GET" and lowered.rstrip("/") == "/api/users/me":
+        return "read"
+    if tag == "users" and method == "POST" and lowered.rstrip("/") == "/api/users/logout":
+        return "write"
     if tag in OWNER_ONLY_TAGS:
         return "administration"
     path_segments = {segment for segment in lowered.strip("/").split("/") if segment}
@@ -145,6 +149,11 @@ async def require_operation_authorization(
             return
         if principal.role.strip().lower() not in {"owner", "admin"}:
             raise HTTPException(status_code=403, detail="Acesso ao registo de assets reservado ao proprietário.")
+        return
+    if tag == "users" and (
+        (method == "GET" and path.rstrip("/") == "/api/users/me")
+        or (method == "POST" and path.rstrip("/") == "/api/users/logout")
+    ):
         return
     if tag in OWNER_ONLY_TAGS:
         if principal.role.strip().lower() not in {"owner", "admin"}:
