@@ -8,6 +8,7 @@ from studio_core.services.auth_principal import AuthenticatedPrincipal, require_
 from studio_core.services.project_route_auth import assert_project_access
 from studio_core.services.cover_service import build_cover
 from studio_core.services.story_approval_ledger_service import is_project_story_approved
+from studio_core.services.project_write_lock_service import project_write_lock_payload_dependency
 
 router = APIRouter(prefix="/covers", tags=["covers"])
 PROJECTS_FILE = "data/projects.json"
@@ -21,7 +22,7 @@ def _get_project(project_id: str) -> dict | None:
     )
 
 
-@router.post("/build")
+@router.post("/build", dependencies=[Depends(project_write_lock_payload_dependency)])
 def create_cover(
     payload: dict,
     principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor", "creator")),
