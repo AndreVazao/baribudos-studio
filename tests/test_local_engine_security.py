@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 from studio_core.services import local_engine_security
 from studio_core.services.local_engine_manager_service import _engine_command, start_provider
+from studio_core.services import ai_runtime_bootstrap
 
 
 class LocalEngineSecurityTests(unittest.TestCase):
@@ -77,6 +78,14 @@ class LocalEngineSecurityTests(unittest.TestCase):
             self.assertEqual(argv[1:], [str(engine / "main.py"), "--listen", "127.0.0.1", "--port", "8188"])
             self.assertEqual(cwd, engine)
             self.assertFalse(any(";" in argument or "&" in argument for argument in argv))
+
+    def test_application_legacy_bootstrap_never_spawns_engines(self):
+        result = ai_runtime_bootstrap.start_all()
+        self.assertEqual(result, {
+            "ok": True,
+            "started": False,
+            "reason": "explicit_authenticated_api_required",
+        })
 
 
 if __name__ == "__main__":
