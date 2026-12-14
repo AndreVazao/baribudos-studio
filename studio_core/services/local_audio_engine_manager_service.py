@@ -55,9 +55,16 @@ def _save_state(state: Dict[str, Any]) -> None:
     write_json(LOCAL_AUDIO_ENGINE_STATE_FILE, state)
 
 
-def _check_http(url: str) -> bool:
+def _check_http(url: str, provider: str) -> bool:
     try:
-        req = urllib.request.Request(url, method="GET")
+        token = _ENGINE_TOKENS.get(provider, "")
+        if not token:
+            return False
+        req = urllib.request.Request(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+            method="GET",
+        )
         with urllib.request.urlopen(req, timeout=5) as res:
             return 200 <= getattr(res, "status", 200) < 500
     except Exception:
@@ -72,10 +79,8 @@ def _provider_health_url(provider: str, status: Dict[str, Any]) -> str:
 
 
 def _provider_health_path(provider: str) -> str:
-    if provider == "coqui_tts":
-        return "/docs"
-    if provider == "xtts":
-        return "/docs"
+    if provider in {"coqui_tts", "xtts"}:
+        return "/health/auth"
     return ""
 
 
@@ -109,7 +114,7 @@ def get_local_audio_engine_status() -> Dict[str, Any]:
             continue
 
         url = f"{health_url.rstrip('/')}{health_path}" if health_url and health_path else ""
-        running = _check_http(url) if url else False
+        running = _check_http(url, provider) if url else False
 
         result["providers"][provider] = {
             "running": running,
