@@ -105,7 +105,7 @@ class VerifiedArtifactTests(unittest.TestCase):
         presence = packages._extract_output_presence({
             "covers": {"file_path": str(cover)},
             "epub": {"pt-PT": {"file_path": str(epub)}},
-        })
+        }, "pt-PT")
         self.assertTrue(presence["covers"])
         self.assertTrue(presence["epub"])
 
