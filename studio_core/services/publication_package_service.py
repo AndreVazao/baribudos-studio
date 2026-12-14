@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 import hashlib
+import json
+import shutil
+import subprocess
 import zipfile
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, List
@@ -9,6 +12,9 @@ from typing import Any, Dict, List
 from PIL import Image
 
 from studio_core.core.config import APP_CONFIG
+from studio_core.services.story_approval_ledger_service import is_story_revision_approved
+from studio_core.services.story_intake_ledger_service import _read_records as _read_intake_records
+from studio_core.services.story_revision_ledger_service import get_story_revision
 
 from studio_core.core.models import now_iso
 from studio_core.services.asset_registry_service import get_assets
@@ -20,7 +26,7 @@ from studio_core.services.voice_profile_service import get_voice_profile
 REQUIRED_COMMERCIAL_FIELDS = ["internal_code", "price", "currency", "commercial_status"]
 RECOMMENDED_COMMERCIAL_FIELDS = ["isbn", "asin", "subtitle", "blurb"]
 REQUIRED_OUTPUT_GROUPS = ["covers", "epub"]
-OPTIONAL_OUTPUT_GROUPS = ["audiobook", "video", "guide"]
+OPTIONAL_OUTPUT_GROUPS = ["audiobook", "video"]
 
 
 def _normalize_str(value: Any) -> str:
@@ -185,6 +191,19 @@ def _validate_artifact(file_path: Any, artifact_kind: str = "file") -> Dict[str,
         if artifact_kind == "cover":
             with Image.open(resolved) as image:
                 image.verify()
+        elif artifact_kind in {"audiobook", "video"}:
+            ffprobe = shutil.which("ffprobe")
+            if not ffprobe:
+                raise ValueError("media_probe_unavailable")
+            probe = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", str(resolved)], capture_output=True, text=True, timeout=30, check=False)
+            if probe.returncode != 0:
+                raise ValueError("media_decode_failed")
+            metadata = json.loads(probe.stdout or "{}")
+            duration = float(_safe_dict(metadata.get("format")).get("duration") or 0)
+            streams = _safe_list(metadata.get("streams"))
+            required_stream = "audio" if artifact_kind == "audiobook" else "video"
+            if duration <= 0 or not any(_safe_dict(stream).get("codec_type") == required_stream for stream in streams):
+                raise ValueError(f"{artifact_kind}_stream_or_duration_invalid")
         elif artifact_kind == "epub":
             with zipfile.ZipFile(resolved, "r") as archive:
                 names = archive.namelist()
