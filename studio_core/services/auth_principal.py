@@ -182,7 +182,7 @@ def _is_explicit_public_api_request(method: str, path: str) -> bool:
     return False
 
 
-async def require_api_auth(
+async async def require_api_auth(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> AuthenticatedPrincipal | None:
