@@ -980,12 +980,27 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
         new_project_hash = journal["new_project_sha256"]
         current_production = _safe_dict(current_project.get("production"))
         current_reconciliation = _safe_dict(current_production.get("reconciliation"))
-        rollback_marker_applied = (
+        rollback_marker_present = (
             current_reconciliation.get("journal_id") == run_id
             and current_reconciliation.get("outcome") == "restored_previous_state"
         )
+        # A rollback marker is not a substitute for proving the project snapshot.
+        # Only production metadata and updated_at may differ from the journal's old snapshot.
+        current_project_without_runtime = dict(current_project)
+        old_project_without_runtime = dict(old_project)
+        current_project_without_runtime.pop("production", None)
+        current_project_without_runtime.pop("updated_at", None)
+        old_project_without_runtime.pop("production", None)
+        old_project_without_runtime.pop("updated_at", None)
+        rollback_marker_applied = (
+            rollback_marker_present
+            and current_project_without_runtime == old_project_without_runtime
+        )
         if current_project_hash not in {old_project_hash, new_project_hash} and not rollback_marker_applied:
-            raise ProductionJournalError("production_journal_live_project_hash_diverged")
+            raise ProductionJournalError(
+                "production_journal_live_project_hash_diverged "
+                "(rollback marker does not prove old project fields)"
+            )
         live_manifest = export_tree_manifest(live_exports)
         stage_manifest = export_tree_manifest(staging_root / "exports" / project_id) if staging_root.exists() else {"exists": False, "entries": [], "sha256": "absent"}
         backup_manifest = export_tree_manifest(backup_exports)
