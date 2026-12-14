@@ -50,7 +50,8 @@ class MediaUploadAndAudiobookOwnershipTests(unittest.TestCase):
                 "asset_id": "asset-global-1", "ip_slug": "test", "asset_type": "cover",
                 "context": "story", "status": "draft", "storage_path": "editorial/assets/test/cover/asset.png",
             }
-            with patch.object(assets, "_build_asset_storage_path", return_value=(destination, "editorial/assets/test/cover/asset.png")), \
+            with patch.object(assets, "_assert_asset_access"), \
+                 patch.object(assets, "_build_asset_storage_path", return_value=(destination, "editorial/assets/test/cover/asset.png")), \
                  patch.object(assets, "register_asset", return_value=asset), \
                  patch.object(assets, "update_asset", return_value=asset):
                 response = self.client.post(
