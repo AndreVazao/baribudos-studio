@@ -105,7 +105,8 @@ def validate_loopback_api_url(raw: str) -> str:
             raise ValueError("engine_api_url_must_be_loopback") from exc
     if parsed.port is not None and not 1 <= parsed.port <= 65535:
         raise ValueError("engine_api_url_port_invalid")
-    return f"http://{host}:{parsed.port}" if parsed.port else f"http://{host}"
+    authority_host = f"[{host}]" if ":" in host else host
+    return f"http://{authority_host}:{parsed.port}" if parsed.port else f"http://{authority_host}"
 
 def secure_engine_directory(path: str | os.PathLike[str]) -> None:
     directory = Path(path)
@@ -137,6 +138,14 @@ def secure_engine_directory(path: str | os.PathLike[str]) -> None:
     if not rows or len(rows[0]) < 2 or not rows[0][1].startswith("S-1-"):
         raise OSError("windows_current_user_sid_unavailable")
     user_sid = rows[0][1]
+    subprocess.run(
+        [str(icacls), str(directory), "/reset", "/T", "/C"],
+        shell=False,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
     subprocess.run(
         [
             str(icacls), str(directory), "/inheritance:r", "/grant:r",
