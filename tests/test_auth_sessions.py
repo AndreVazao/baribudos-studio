@@ -60,7 +60,7 @@ class SessionManagerTests(unittest.TestCase):
             connection.execute(
                 "INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)",
                 (hashlib.sha256(b"legacy-token").hexdigest(), "legacy-user",
-                 "2026-11-25T12:00:00+00:00", "2026-11-25T20:00:00+00:00"),
+                 "2026-11-25T12:00:00+00:00", "2099-11-25T20:00:00+00:00"),
             )
         resolved = SessionManager(self.store).resolve("legacy-token")
         self.assertEqual(resolved["user_id"], "legacy-user")
