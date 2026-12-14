@@ -297,7 +297,7 @@ class VerifiedArtifactTests(unittest.TestCase):
 
     def test_template_flag_tampering_is_rejected_by_freeze(self) -> None:
         project = {"id": "p", "saga_slug": "baribudos", "language": "pt-PT", "ready_for_publish": True, "story": {"generation_engine": "deterministic_template_fallback", "generation_provider": "deterministic_prototype", "generation_model": "template-v1", "generation_status": "prototype_needs_editorial_review", "approved": True, "approval_state": "approved", "editorial_status": "approved"}}
-        with patch.object(freeze, "_load_project", return_value=project), patch.object(freeze, "build_publication_package", side_effect=self._build_package):
+        with patch.object(freeze, "_load_project", return_value=project), patch.object(freeze, "build_publication_package", side_effect=self._build_package), patch.object(freeze, "build_production_readiness", return_value={}), patch.object(freeze, "evaluate_project_publication_policy", return_value={"contract": {"required_ok": True}}):
             with self.assertRaisesRegex(ValueError, "derived_publication_readiness_false"):
                 freeze.freeze_publication_package_operationally("p")
 
