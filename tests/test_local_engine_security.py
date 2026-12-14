@@ -229,6 +229,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
         ), patch("subprocess.Popen") as process:
             with TestClient(studio_api.app):
                 self.assertTrue(fake_launch.is_file())
+                self.assertTrue(studio_api.app.state.ai_runtime_status["configured"])
                 self.assertFalse(marker.exists())
             process.assert_not_called()
         self.assertFalse(marker.exists())
