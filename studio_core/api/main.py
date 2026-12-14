@@ -91,7 +91,6 @@ from studio_core.api.routes.website_visual_sets import router as website_visual_
 from studio_core.core.config import APP_CONFIG, is_loopback_bind_host, resolve_project_path
 from studio_core.services.auth_principal import require_api_auth
 from studio_core.services.operation_authorization import require_operation_authorization
-from studio_core.services.ai_runtime_bootstrap import start_all
 from studio_core.services.bootstrap_service import bootstrap_system
 from studio_core.services.persistent_memory_service import initialize_memory_core
 
@@ -105,7 +104,8 @@ async def lifespan(app: FastAPI):
 
     reconcile_incomplete_production_transactions()
     initialize_memory_core()
-    start_all()
+    # Local AI/audio engines are never launched during application startup.
+    # Their only start path is an authenticated and authorized API operation.
     yield
 
 

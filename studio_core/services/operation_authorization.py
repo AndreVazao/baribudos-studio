@@ -10,7 +10,7 @@ from urllib.parse import parse_qs
 
 from fastapi import Depends, HTTPException, Request, status
 
-from studio_core.services.auth_principal import AuthenticatedPrincipal, require_api_auth
+from studio_core.services.auth_principal import AuthenticatedPrincipal, require_api_auth, set_current_request_authorization, set_current_request_principal
 from studio_core.services.project_route_auth import assert_project_access
 
 # Every registered API tag is deliberately assigned to one policy family. The
@@ -133,6 +133,7 @@ async def require_operation_authorization(
     # the exact health/login/bootstrap/published-asset operation.
     if principal is None:
         return
+    set_current_request_principal(principal)
 
     if not tags and method == "GET" and path == "/api/health":
         return
@@ -141,6 +142,7 @@ async def require_operation_authorization(
     tag = str(tags[0]).strip().lower()
     operation_class = classify_operation(method, path, tag)
     request.state.authorization_class = operation_class
+    set_current_request_authorization(tag, operation_class, path)
 
     if tag in PUBLIC_TAGS:
         return

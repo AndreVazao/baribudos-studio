@@ -10,6 +10,7 @@ from uuid import uuid4
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
 from studio_core.core.config import resolve_storage_path
+from studio_core.services.windows_acl import apply_windows_acl
 
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
 
@@ -86,12 +87,12 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not exist "{comfy}" (
+if not exist "{comfy}\\.git" (
   echo Cloning ComfyUI...
   git clone https://github.com/comfyanonymous/ComfyUI.git "{comfy}"
 )
 
-if not exist "{a1111}" (
+if not exist "{a1111}\\.git" (
   echo Cloning Automatic1111...
   git clone https://github.com/AUTOMATIC1111/stable-diffusion-webui.git "{a1111}"
 )
@@ -168,11 +169,11 @@ echo "[Baribudos Studio] Local AI setup started..."
 command -v git >/dev/null 2>&1 || {{ echo "Git nao encontrado"; exit 1; }}
 command -v python3 >/dev/null 2>&1 || {{ echo "Python3 nao encontrado"; exit 1; }}
 
-if [ ! -d "{comfy}" ]; then
+if [ ! -d "{comfy}/.git" ]; then
   git clone https://github.com/comfyanonymous/ComfyUI.git "{comfy}"
 fi
 
-if [ ! -d "{a1111}" ]; then
+if [ ! -d "{a1111}/.git" ]; then
   git clone https://github.com/AUTOMATIC1111/stable-diffusion-webui.git "{a1111}"
 fi
 
@@ -281,6 +282,10 @@ def setup_local_ai_installer(payload: Dict[str, Any] | None = None) -> Dict[str,
         _write_script(scripts_root / "setup-local-ai.sh", _build_linux_setup_sh(paths), executable=True)
         _write_script(scripts_root / "start-comfyui.sh", _build_linux_start_comfy_sh(paths), executable=True)
         _write_script(scripts_root / "start-automatic1111.sh", _build_linux_start_a1111_sh(paths), executable=True)
+
+    if os_name == "windows":
+        for key in ("comfyui_root", "automatic1111_root", "models_root", "downloads_root", "outputs_root", "scripts_root"):
+            apply_windows_acl(paths[key], recursive=True, directory=True)
 
     status = _initial_status(paths, os_name)
     write_json(LOCAL_AI_STATUS_FILE, status)

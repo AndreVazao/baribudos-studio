@@ -16,6 +16,9 @@ from studio_core.services.auth_sessions import SessionManager, SessionStoreError
 
 router = APIRouter(prefix="/users", tags=["users"])
 USERS_FILE = "data/users.json"
+# One PBKDF2 verification is also performed for unknown accounts and legacy
+# plaintext credentials, preventing the account-existence fast path.
+_DUMMY_PIN_HASH = hash_pin("baribudos-dummy-pin-verification-never-valid")
 
 
 def _private_root() -> Path:
@@ -208,7 +211,14 @@ def login(payload: LoginPayload) -> dict:
         None,
     )
     stored = user.get("pin") if isinstance(user, dict) else ""
-    if not isinstance(stored, str) or not verify_pin(pin, stored):
+    if isinstance(stored, str) and is_hashed_pin(stored):
+        pin_valid = verify_pin(pin, stored)
+    else:
+        # Unknown/inactive accounts and legacy plaintext/malformed credentials
+        # pay the same expensive PBKDF2 cost as a normal hashed-PIN failure.
+        verify_pin(pin, _DUMMY_PIN_HASH)
+        pin_valid = bool(user) and isinstance(stored, str) and bool(stored) and verify_pin(pin, stored)
+    if not pin_valid:
         try:
             lock_seconds = manager.record_login_failure(name)
         except (SessionStoreError, OSError):

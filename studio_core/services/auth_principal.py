@@ -7,6 +7,7 @@ by the Studio API for static media compatibility.
 from __future__ import annotations
 
 import os
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,11 +22,37 @@ from studio_core.services.auth_sessions import SessionManager, SessionStoreError
 _bearer = HTTPBearer(auto_error=False)
 
 
+def current_request_principal() -> "AuthenticatedPrincipal | None":
+    """Return the principal resolved for the current API request, never a client claim."""
+    return _REQUEST_PRINCIPAL.get()
+
+
 @dataclass(frozen=True, slots=True)
 class AuthenticatedPrincipal:
     user_id: str
     name: str
     role: str
+
+
+_REQUEST_PRINCIPAL: ContextVar[AuthenticatedPrincipal | None] = ContextVar("baribudos_request_principal", default=None)
+_REQUEST_AUTHORIZATION: ContextVar[tuple[str, str, str] | None] = ContextVar("baribudos_request_authorization", default=None)
+
+
+def set_current_request_principal(principal: "AuthenticatedPrincipal") -> None:
+    """Bind the verified server-side principal to the current request context."""
+    _REQUEST_PRINCIPAL.set(principal)
+
+
+def current_request_authorization() -> tuple[str, str, str] | None:
+    """Return the operation tag/class/path authorized for the current request."""
+    return _REQUEST_AUTHORIZATION.get()
+
+
+def set_current_request_authorization(tag: str, operation_class: str, path: str) -> None:
+    """Set the server-derived authorization context after the global matrix runs."""
+    _REQUEST_AUTHORIZATION.set((str(tag), str(operation_class), str(path)))
+
+
 
 
 def _session_manager() -> SessionManager:
@@ -48,7 +75,7 @@ def _session_manager() -> SessionManager:
     return SessionManager(private_root / "auth-sessions.sqlite3")
 
 
-def get_current_principal(
+async def get_current_principal(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> AuthenticatedPrincipal:
     if credentials is None or credentials.scheme.lower() != "bearer":
@@ -118,11 +145,13 @@ def get_current_principal(
 
     name = user.get("name")
     role = user.get("role")
-    return AuthenticatedPrincipal(
+    principal = AuthenticatedPrincipal(
         user_id=session_user_id,
         name=name.strip() if isinstance(name, str) else "",
         role=role.strip() if isinstance(role, str) and role.strip() else "viewer",
     )
+    _REQUEST_PRINCIPAL.set(principal)
+    return principal
 
 
 # The only anonymous API operations are deliberately enumerated here. Every
@@ -153,20 +182,23 @@ def _is_explicit_public_api_request(method: str, path: str) -> bool:
     return False
 
 
-def require_api_auth(
+async async def require_api_auth(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> AuthenticatedPrincipal | None:
     """Application-wide deny-by-default API authentication dependency."""
     if _is_explicit_public_api_request(request.method, request.url.path):
         return None
-    return get_current_principal(credentials)
+    principal = await get_current_principal(credentials)
+    _REQUEST_PRINCIPAL.set(principal)
+    return principal
 
 
 def require_roles(*allowed_roles: str):
     normalized = frozenset(str(role).strip().lower() for role in allowed_roles if str(role).strip())
 
-    def dependency(principal: AuthenticatedPrincipal = Depends(get_current_principal)) -> AuthenticatedPrincipal:
+    async def dependency(principal: AuthenticatedPrincipal = Depends(get_current_principal)) -> AuthenticatedPrincipal:
+        _REQUEST_PRINCIPAL.set(principal)
         if principal.role.strip().lower() not in normalized:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permissão insuficiente.")
         return principal
