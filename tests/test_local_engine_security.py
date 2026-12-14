@@ -144,7 +144,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
         executable.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
         executable.chmod(0o700)
         (engine_root / "launch.py").write_text("pass", encoding="utf-8")
-        status = {"paths": {"automatic1111_root": str(engine_root)}}
+        status = {"paths": {"root": str(self.storage / "local_ai"), "automatic1111_root": str(engine_root)}}
         self.addCleanup(manager._ENGINE_TOKENS.clear)
         with patch.object(manager, "_save_engine_state"), patch.object(manager, "_is_windows", return_value=False), patch.object(
             manager, "_load_local_ai_status", return_value=status
