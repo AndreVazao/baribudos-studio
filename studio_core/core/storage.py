@@ -73,11 +73,15 @@ def write_json(relative_path: str, value: Any) -> Any:
             os.fsync(handle.fileno())
         os.replace(temporary_name, path)
         if os.name != "nt":
-            directory_fd = os.open(str(path.parent), os.O_RDONLY)
             try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
+                directory_fd = os.open(str(path.parent), os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            except OSError:
+                # Some filesystems/platforms do not support directory fsync.
+                pass
     finally:
         if os.path.exists(temporary_name):
             os.unlink(temporary_name)
