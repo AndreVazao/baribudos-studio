@@ -163,7 +163,9 @@ def prepare_engine_speaker_wav(source_path: str) -> str:
     root_raw = _safe_text(paths.get("root", ""))
     if not root_raw:
         raise ValueError("Raiz de instalação de áudio inválida.")
-    source_root = resolve_storage_path("voice_library").expanduser().resolve(strict=True)
+    raw_source_root = resolve_storage_path("voice_library").expanduser()
+    _assert_no_reparse_components(raw_source_root)
+    source_root = raw_source_root.resolve(strict=True)
     raw_source = Path(_safe_text(source_path)).expanduser()
     if not raw_source.is_absolute() or any(part == ".." for part in raw_source.parts):
         raise ValueError("Voice sample path is invalid.")
