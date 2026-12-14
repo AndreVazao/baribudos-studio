@@ -182,7 +182,7 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
     state[provider] = {
         "started_at": now_iso(),
         "pid": process.pid,
-        "script_path": str(script_path),
+        "working_directory": str(working_directory),
         "running": False,
         "timeout": True,
     }
