@@ -33,7 +33,7 @@ PROJECT_TAGS = frozenset({
     "illustration-assets", "illustration-generation", "illustration-pipeline",
     "illustration-provider", "illustrations", "jobs", "product-credits",
     "production-pipeline", "project-commercial", "project-integrity",
-    "publication-package", "publish-readiness", "publishing", "story-layout",
+    "publication-package", "publish-readiness", "publishing", "story-approvals", "story-layout",
     "story-source", "story-translation", "videos", "voice-library",
     "voice-preview", "voice-profiles", "website-publisher",
 })
