@@ -62,6 +62,14 @@ class LoginPinSessionHardeningTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 422)
         update.assert_not_called()
 
+    def test_new_family_account_creation_rejects_weak_pin(self):
+        from studio_core.core.models import UserCreate
+        with patch.object(users, "append_json_item") as append:
+            with self.assertRaises(HTTPException) as raised:
+                users.create_user(UserCreate(name="Family", role="editor", pin="12345678"))
+        self.assertEqual(raised.exception.status_code, 422)
+        append.assert_not_called()
+
     def test_simulated_brute_force_triggers_progressive_lockout_and_audit(self):
         for _ in range(4):
             self.assertEqual(self.manager.record_login_failure("Andre"), 0)
@@ -133,6 +141,32 @@ class LoginPinSessionHardeningTests(unittest.TestCase):
             result = users.patch_user_pin("owner-1", UserPinPatch(pin="68249175"))
         self.assertEqual(result["user"]["id"], "owner-1")
         self.assertIsNone(self.manager.resolve(old))
+
+    def test_account_role_change_increments_credential_version_and_revokes_sessions(self):
+        old = self.manager.create("owner-1", credential_version=0)["token"]
+        captured = {}
+        def update(file, user_id, updater):
+            changed = updater(dict(self.user))
+            captured.update(changed)
+            return changed
+        from studio_core.core.models import UserPatch
+        with patch.object(users, "update_json_item", side_effect=update), patch.object(
+            users, "_session_manager", return_value=self.manager
+        ):
+            users.patch_user("owner-1", UserPatch(role="editor"))
+        self.assertEqual(captured["credential_version"], 1)
+        self.assertIsNone(self.manager.resolve(old))
+
+    def test_owner_can_revoke_all_sessions_for_a_family_account(self):
+        first = self.manager.create("owner-1")["token"]
+        second = self.manager.create("owner-1")["token"]
+        with patch.object(users, "list_json_items", return_value=[self.user]), patch.object(
+            users, "_session_manager", return_value=self.manager
+        ):
+            result = users.revoke_all_user_sessions("owner-1")
+        self.assertEqual(result["revoked_sessions"], 2)
+        self.assertIsNone(self.manager.resolve(first))
+        self.assertIsNone(self.manager.resolve(second))
 
     def test_successful_login_clears_previous_failure_progression(self):
         self.manager.record_login_failure("Andre")
