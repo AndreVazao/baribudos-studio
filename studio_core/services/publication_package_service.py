@@ -311,7 +311,7 @@ def _story_origin_validation(project: Dict[str, Any]) -> Dict[str, Any]:
         except Exception:
             blocked.append({"index": str(index), "language": language, "error": "story_revision_ledger_unverified"})
             continue
-        if revision.get("project_id") != _normalize_str(project.get("id")) or revision.get("saga_id") != _normalize_str(project.get("saga_slug")) or revision.get("language") != language or revision.get("content_sha256") != content_hash or revision.get("story") != candidate:
+        if revision.get("project_id") != _normalize_str(project.get("id")) or revision.get("saga_id") != _normalize_str(project.get("saga_slug")) or revision.get("language") != language or revision.get("content_sha256") != content_hash:
             blocked.append({"index": str(index), "language": language, "error": "story_revision_scope_or_content_mismatch"})
             continue
         if not is_story_revision_approved(APP_CONFIG.storage_root, revision_id=revision_id, project_id=_normalize_str(project.get("id")), saga_id=_normalize_str(project.get("saga_slug")), language=language, content_sha256=content_hash, current_story=candidate):
