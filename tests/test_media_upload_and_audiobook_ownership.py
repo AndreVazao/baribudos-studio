@@ -57,7 +57,7 @@ class MediaUploadAndAudiobookOwnershipTests(unittest.TestCase):
                 response = self.client.post(
                     "/api/assets/upload",
                     data={"ip_slug": "test", "asset_type": "cover", "context": "story"},
-                    files={"file": ("asset.png", b"\\x89PNG\\r\\n\\x1a\\n" + b"payload", "image/png")},
+                    files={"file": ("asset.png", b"\x89PNG\r\n\x1a\n" + b"payload", "image/png")},
                 )
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()["asset"]["asset_id"], "asset-global-1")
