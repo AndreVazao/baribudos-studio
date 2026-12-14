@@ -208,7 +208,7 @@ def get_registered_asset_file(
         raise HTTPException(status_code=404, detail="Asset não encontrado.")
 
     project_id = str(asset.get("project_id") or "").strip()
-    lock_context = project_write_lock(project_id) if project_id else nullcontext()
+    lock_context = project_write_lock(project_id, timeout_seconds=0.25) if project_id else nullcontext()
     try:
         with lock_context:
             _assert_asset_access(asset, principal)
