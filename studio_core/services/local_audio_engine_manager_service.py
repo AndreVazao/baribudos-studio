@@ -55,7 +55,7 @@ def _check_http(url: str, provider: str) -> bool:
     try:
         req = urllib.request.Request(url, headers=bearer_auth_headers(provider), method="GET")
         with urllib.request.urlopen(req, timeout=5) as res:
-            return 200 <= getattr(res, "status", 200) < 500
+            return 200 <= getattr(res, "status", 200) < 300
     except Exception:
         return False
 
