@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 import os
+import shutil
 import platform
 import shutil
 import subprocess
 import time
 import urllib.request
 from pathlib import Path
+from uuid import uuid4
 from urllib.parse import urlsplit
 from typing import Any, Dict
 
+from studio_core.core.config import APP_CONFIG, resolve_storage_path
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
-from studio_core.services.local_engine_security import require_authenticated_engine_request, resolve_engine_path, spawn_fixed_argv
+from studio_core.services.local_engine_auth import bearer_auth_headers, get_engine_token
+from studio_core.services.local_engine_security import require_authenticated_engine_request, resolve_engine_path, spawn_fixed_argv, _assert_no_reparse_components
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
 LOCAL_AUDIO_ENGINE_STATE_FILE = "data/local_audio_engine_state.json"
@@ -46,9 +50,9 @@ def _save_state(state: Dict[str, Any]) -> None:
     write_json(LOCAL_AUDIO_ENGINE_STATE_FILE, state)
 
 
-def _check_http(url: str) -> bool:
+def _check_http(url: str, provider: str) -> bool:
     try:
-        req = urllib.request.Request(url, method="GET")
+        req = urllib.request.Request(url, headers=bearer_auth_headers(provider), method="GET")
         with urllib.request.urlopen(req, timeout=5) as res:
             return 200 <= getattr(res, "status", 200) < 500
     except Exception:
@@ -114,7 +118,7 @@ def get_local_audio_engine_status() -> Dict[str, Any]:
             continue
 
         url = f"{health_url.rstrip('/')}{health_path}" if health_url and health_path else ""
-        running = _check_http(url) if url else False
+        running = _check_http(url, provider) if url else False
 
         result["providers"][provider] = {
             "running": running,
@@ -141,6 +145,7 @@ def _audio_engine_command(provider: str, status: Dict[str, Any]) -> tuple[list[s
     module_name = "server_coqui:app" if provider == "coqui_tts" else "server_xtts:app"
     port = "8020" if provider == "coqui_tts" else "8030"
     env = os.environ.copy()
+    env["BARIBUDOS_ENGINE_BEARER_TOKEN"] = get_engine_token(provider)
     env["BARIBUDOS_AUDIO_MODELS_ROOT"] = str(resolve_engine_path(root, "models"))
     env["BARIBUDOS_AUDIO_OUTPUTS_ROOT"] = str(resolve_engine_path(root, "outputs"))
     if provider == "xtts":
