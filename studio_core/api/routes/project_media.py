@@ -142,7 +142,7 @@ def get_project_media(
     principal=Depends(require_project_path_access),
 ) -> StreamingResponse:
     try:
-        with project_write_lock(project_id):
+        with project_write_lock(project_id, timeout_seconds=0.25):
             relative_path = _resolve_project_media(project_id, path)
             filename = PurePosixPath(relative_path).name
             media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
