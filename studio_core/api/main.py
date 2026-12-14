@@ -92,6 +92,7 @@ from studio_core.core.config import APP_CONFIG, is_loopback_bind_host, resolve_p
 from studio_core.services.auth_principal import require_api_auth
 from studio_core.services.operation_authorization import require_operation_authorization
 from studio_core.services.bootstrap_service import bootstrap_system
+from studio_core.services.ai_runtime_bootstrap import observe_runtime
 from studio_core.services.persistent_memory_service import initialize_memory_core
 
 
@@ -104,8 +105,9 @@ async def lifespan(app: FastAPI):
 
     reconcile_incomplete_production_transactions()
     initialize_memory_core()
-    # Startup is observation-only. Engine processes may start only through
-    # authenticated, operation-authorized manager routes after login.
+    # Startup records runtime presence only. Engine processes may start only
+    # through authenticated, operation-authorized manager routes after login.
+    app.state.ai_runtime_status = observe_runtime()
     yield
 
 
