@@ -11,6 +11,8 @@ from studio_core.services import production_pipeline_service as pipeline
 from studio_core.services import website_bundle_service as bundles
 from studio_core.services import local_audio_installer_service as audio_installer
 from studio_core.services import publication_package_service as packages
+from studio_core.services import age_badge_service as badges
+from studio_core.services.story_revision_ledger_service import append_story_revision, commit_staged_story_revisions, verify_story_revision_ledger
 from studio_core.core.config import resolve_storage_path
 
 
@@ -213,6 +215,91 @@ class ProductionAtomicityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "commerce_group_items_required"):
                 bundles.publish_commerce_group_to_website("empty-bundle")
             website_request.assert_not_called()
+
+
+    def test_staged_revision_ledger_commits_atomically_and_idempotently(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            live = root / "live"
+            staged = root / "staged"
+            live.mkdir()
+            staged.mkdir()
+            revision = append_story_revision(
+                staged,
+                story={"title": "História transacional", "pages": [{"text": "Olá"}]},
+                project_id="project-ledger",
+                saga_id="baribudos",
+                story_id="project-ledger:pt-PT",
+                language="pt-PT",
+                prompt_version="test-v1",
+                provider="test",
+                model="test-model",
+            )
+            self.assertEqual(verify_story_revision_ledger(live)["record_count"], 0)
+
+            committed = commit_staged_story_revisions(live, staged, project_id="project-ledger")
+            self.assertEqual([item["revision_id"] for item in committed], [revision["revision_id"]])
+            self.assertEqual(verify_story_revision_ledger(live)["record_count"], 1)
+            self.assertEqual(
+                commit_staged_story_revisions(live, staged, project_id="project-ledger"),
+                [],
+            )
+            self.assertEqual(verify_story_revision_ledger(live)["record_count"], 1)
+
+    def test_age_badge_is_committed_inside_project_exports(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            staging = root / "temp" / "stage"
+            runtime = {"palette": {"character_base": "#8B5E3C", "accent": "#D4A73C"}, "canons": {}}
+            with patch.object(badges, "load_ip_runtime", return_value=runtime), \\
+                 patch.object(pipeline.APP_CONFIG, "storage_root", root):
+                with storage_root_context(staging):
+                    badge = badges.generate_age_badge(
+                        saga_id="baribudos",
+                        age_range="4-10",
+                        language="pt-PT",
+                        project_id="project-badge",
+                    )
+                self.assertTrue(Path(badge["file_path"]).is_file())
+                committed = pipeline._commit_project_exports(staging, "project-badge", "run-badge")
+                rewritten = pipeline._rewrite_staged_paths(
+                    {"badge_file_path": badge["file_path"]}, staging, root
+                )
+                self.assertEqual(len(committed), 1)
+                self.assertTrue(Path(rewritten["badge_file_path"]).is_file())
+                self.assertIn("exports/project-badge/age-badges", rewritten["badge_file_path"])
+
+    def test_staging_collector_removes_only_stale_abandoned_run(self):
+        import json
+        import os
+        import socket
+        import time
+        from studio_core.core.config import APP_CONFIG
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            staging_base = root / "temp" / "production-staging"
+            active = staging_base / "active-run"
+            abandoned = staging_base / "abandoned-run"
+            active.mkdir(parents=True)
+            abandoned.mkdir(parents=True)
+            active_manifest = {
+                "run_id": "active-run", "project_id": "project-active", "state": "running",
+                "pid": os.getpid(), "host": socket.gethostname(), "created_at_epoch": time.time() - 3600,
+            }
+            abandoned_manifest = {
+                "run_id": "abandoned-run", "project_id": "project-abandoned", "state": "failed",
+                "pid": 99999999, "host": "unavailable-host", "created_at_epoch": time.time() - 3600,
+            }
+            (active / "run-manifest.json").write_text(json.dumps(active_manifest), encoding="utf-8")
+            (abandoned / "run-manifest.json").write_text(json.dumps(abandoned_manifest), encoding="utf-8")
+
+            with patch.object(APP_CONFIG, "storage_root", root):
+                removed = pipeline.collect_abandoned_production_staging(min_age_seconds=60)
+
+            self.assertEqual(removed, ["abandoned-run"])
+            self.assertTrue(active.exists())
+            self.assertFalse(abandoned.exists())
 
 
 if __name__ == "__main__":
