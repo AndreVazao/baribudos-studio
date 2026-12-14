@@ -77,7 +77,7 @@ def project_write_lock_dependency(project_id: str | None = Form(default=None)):
     if not str(project_id or "").strip():
         return
     try:
-        with project_write_lock(str(project_id)):
+        with project_write_lock(str(project_id), timeout_seconds=0.25):
             yield
     except ProjectWriteLockBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
