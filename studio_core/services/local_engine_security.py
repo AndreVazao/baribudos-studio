@@ -19,6 +19,8 @@ def require_authenticated_engine_request() -> None:
     principal = current_request_principal()
     if principal is None or not principal.user_id.strip():
         raise LocalEngineSecurityError("Local engines can only be controlled by an authenticated API request.")
+    if str(principal.role or "").strip().lower() not in {"owner", "admin", "editor", "creator"}:
+        raise LocalEngineSecurityError("This authenticated role is not authorized to use local engines.")
 
 
 def _assert_no_reparse_components(path: Path) -> None:
