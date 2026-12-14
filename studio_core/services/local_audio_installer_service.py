@@ -9,7 +9,7 @@ from uuid import uuid4
 from studio_core.core.config import resolve_storage_path
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
-from studio_core.services.local_engine_security import validate_engine_install_root
+from studio_core.services.local_engine_security import secure_engine_directory, validate_engine_install_root
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
 
@@ -367,6 +367,7 @@ def setup_local_audio_installer(payload: Dict[str, Any] | None = None) -> Dict[s
     os_name = _detect_os()
     paths = _build_paths(root)
     _ensure_dirs(paths)
+    secure_engine_directory(root)
 
     scripts_root = Path(paths["scripts_root"])
     coqui_root = Path(paths["coqui_root"])
