@@ -7,6 +7,7 @@ by the Studio API for static media compatibility.
 from __future__ import annotations
 
 import os
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,12 @@ from studio_core.services.auth_sessions import SessionManager, SessionStoreError
 
 
 _bearer = HTTPBearer(auto_error=False)
+_REQUEST_PRINCIPAL: ContextVar[AuthenticatedPrincipal | None] = ContextVar("baribudos_request_principal", default=None)
+
+
+def current_request_principal() -> "AuthenticatedPrincipal | None":
+    """Return the principal resolved for the current API request, never a client claim."""
+    return _REQUEST_PRINCIPAL.get()
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,11 +125,13 @@ def get_current_principal(
 
     name = user.get("name")
     role = user.get("role")
-    return AuthenticatedPrincipal(
+    principal = AuthenticatedPrincipal(
         user_id=session_user_id,
         name=name.strip() if isinstance(name, str) else "",
         role=role.strip() if isinstance(role, str) and role.strip() else "viewer",
     )
+    _REQUEST_PRINCIPAL.set(principal)
+    return principal
 
 
 # The only anonymous API operations are deliberately enumerated here. Every
