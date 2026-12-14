@@ -5,6 +5,8 @@ import io
 import os
 import stat
 import subprocess
+import ipaddress
+from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -76,6 +78,34 @@ def resolve_engine_path(root_value: str | os.PathLike[str], *parts: str) -> Path
     return resolved
 
 
+
+
+def validate_loopback_api_url(raw: str) -> str:
+    value = str(raw or "").strip()
+    parsed = urlsplit(value)
+    host = (parsed.hostname or "").strip("[]").lower()
+    if (
+        parsed.scheme != "http"
+        or not parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+        or not host
+    ):
+        raise ValueError("engine_api_url_invalid")
+    if host != "localhost":
+        try:
+            if not ipaddress.ip_address(host).is_loopback:
+                raise ValueError("engine_api_url_must_be_loopback")
+        except ValueError as exc:
+            if str(exc) == "engine_api_url_must_be_loopback":
+                raise
+            raise ValueError("engine_api_url_must_be_loopback") from exc
+    if parsed.port is not None and not 1 <= parsed.port <= 65535:
+        raise ValueError("engine_api_url_port_invalid")
+    return f"http://{host}:{parsed.port}" if parsed.port else f"http://{host}"
 
 def secure_engine_directory(path: str | os.PathLike[str]) -> None:
     directory = Path(path)
