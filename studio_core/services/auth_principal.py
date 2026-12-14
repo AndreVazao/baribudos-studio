@@ -10,7 +10,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from studio_core.core.config import APP_CONFIG
@@ -110,6 +110,44 @@ def get_current_principal(
         name=name.strip() if isinstance(name, str) else "",
         role=role.strip() if isinstance(role, str) and role.strip() else "viewer",
     )
+
+
+# The only anonymous API operations are deliberately enumerated here. Every
+# other /api request must resolve a live server-side session before its handler.
+_PUBLIC_API_EXACT = {
+    ("GET", "/api/health"),                 # Minimal liveness; no private state.
+    ("POST", "/api/users/login"),           # Exchanges credentials for an opaque session.
+    ("POST", "/api/users/bootstrap"),       # One-time bootstrap token is verified by the handler.
+}
+
+
+def _is_explicit_public_api_request(method: str, path: str) -> bool:
+    normalized_method = str(method or "").upper()
+    if (normalized_method, path) in _PUBLIC_API_EXACT:
+        return True
+    # Public bytes are available only through the published-asset handler,
+    # which independently checks registry status == "published".
+    if normalized_method == "GET":
+        parts = path.split("/")
+        if (
+            len(parts) == 6
+            and parts[:4] == ["", "api", "public", "assets"]
+            and parts[5] == "file"
+            and parts[4]
+            and all(character.isalnum() or character == "-" for character in parts[4])
+        ):
+            return True
+    return False
+
+
+def require_api_auth(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> AuthenticatedPrincipal | None:
+    """Application-wide deny-by-default API authentication dependency."""
+    if _is_explicit_public_api_request(request.method, request.url.path):
+        return None
+    return get_current_principal(credentials)
 
 
 def require_roles(*allowed_roles: str):

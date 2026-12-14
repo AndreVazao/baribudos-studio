@@ -38,7 +38,7 @@ def ensure_storage_structure() -> Dict[str, str]:
 
 
 def _normalize_path(relative_path: str) -> Path:
-    clean = str(relative_path).strip().lstrip("/\\")
+    clean = str(relative_path).strip()
     return resolve_storage_path(clean)
 
 

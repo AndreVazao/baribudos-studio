@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import ipaddress
 import os
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -85,7 +87,8 @@ from studio_core.api.routes.website_control import router as website_control_rou
 from studio_core.api.routes.website_publisher import router as website_publisher_router
 from studio_core.api.routes.website_visual_set_reconcile import router as website_visual_set_reconcile_router
 from studio_core.api.routes.website_visual_sets import router as website_visual_sets_router
-from studio_core.core.config import APP_CONFIG, resolve_project_path
+from studio_core.core.config import APP_CONFIG, is_loopback_bind_host, resolve_project_path
+from studio_core.services.auth_principal import require_api_auth
 from studio_core.services.ai_runtime_bootstrap import start_all
 from studio_core.services.bootstrap_service import bootstrap_system
 from studio_core.services.persistent_memory_service import initialize_memory_core
@@ -104,10 +107,17 @@ async def lifespan(app: FastAPI):
     yield
 
 
+if not is_loopback_bind_host(APP_CONFIG.host):
+    raise RuntimeError(
+        "Baribudos Studio is local-only: HOST must be localhost or a loopback IP address."
+    )
+
+
 app = FastAPI(
     title=APP_CONFIG.app_name,
     version=APP_CONFIG.app_version,
     lifespan=lifespan,
+    dependencies=[Depends(require_api_auth)],
 )
 
 _default_cors_origins = (
@@ -124,8 +134,40 @@ _cors_origins = tuple(
     for origin in os.getenv("BARIBUDOS_CORS_ORIGINS", ",".join(_default_cors_origins)).split(",")
     if origin.strip()
 )
-if "*" in _cors_origins:
-    raise RuntimeError("BARIBUDOS_CORS_ORIGINS não aceita wildcard.")
+def _is_local_cors_origin(origin: str) -> bool:
+    try:
+        parsed = urlsplit(origin)
+        hostname = (parsed.hostname or "").lower().rstrip(".")
+        # An origin is an origin, not a URL path. Credentials and opaque/null
+        # origins are never accepted.
+        if (
+            not parsed.scheme
+            or not parsed.netloc
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            return False
+        if parsed.port is not None and not (1 <= parsed.port <= 65535):
+            return False
+        if hostname == "localhost" or hostname.endswith(".localhost"):
+            return parsed.scheme in {"http", "https", "tauri", "capacitor"}
+        try:
+            return ipaddress.ip_address(hostname).is_loopback and parsed.scheme in {"http", "https"}
+        except ValueError:
+            return False
+    except ValueError:
+        return False
+
+
+_invalid_cors_origins = [origin for origin in _cors_origins if not _is_local_cors_origin(origin)]
+if _invalid_cors_origins:
+    raise RuntimeError(
+        "BARIBUDOS_CORS_ORIGINS aceita apenas origens locais explícitas; "
+        "wildcards e origens remotas são recusados."
+    )
 
 app.add_middleware(
     CORSMiddleware,
