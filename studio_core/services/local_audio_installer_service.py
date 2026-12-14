@@ -288,6 +288,12 @@ def docs_ping():
     return {"ok": True, "engine": "coqui_tts", "model": DEFAULT_MODEL}
 
 
+@app.get("/health/auth")
+def authenticated_health(authorization: str | None = Header(default=None)):
+    _require_engine_auth(authorization)
+    return {"ok": True}
+
+
 @app.post("/synthesize")
 def synthesize(payload: SynthesizePayload, authorization: str | None = Header(default=None)):
     _require_engine_auth(authorization)
@@ -402,6 +408,12 @@ def get_engine():
 @app.get("/docs")
 def docs_ping():
     return {"ok": True, "engine": "xtts", "model": DEFAULT_MODEL}
+
+
+@app.get("/health/auth")
+def authenticated_health(authorization: str | None = Header(default=None)):
+    _require_engine_auth(authorization)
+    return {"ok": True}
 
 
 @app.post("/synthesize")
