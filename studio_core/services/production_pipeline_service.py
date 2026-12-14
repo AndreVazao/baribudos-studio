@@ -403,6 +403,7 @@ def collect_abandoned_production_staging(
         return []
     removed: List[str] = []
     now = time.time()
+    protected_run_ids = {path.stem for path in list_incomplete_journals(APP_CONFIG.storage_root.expanduser().resolve())}
     for candidate in sorted(staging_base.iterdir()):
         if candidate.is_symlink() or not candidate.is_dir():
             continue
@@ -415,6 +416,8 @@ def collect_abandoned_production_staging(
             if not isinstance(manifest, dict):
                 continue
             run_id = str(manifest.get("run_id") or "")
+            if run_id in protected_run_ids:
+                continue
             project_id = str(manifest.get("project_id") or "").strip()
             created_at = float(manifest.get("created_at_epoch") or 0)
             if run_id != candidate.name or not project_id or created_at <= 0:
@@ -975,7 +978,13 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
         current_project_hash = snapshot_sha256(current_project)
         old_project_hash = journal["old_project_sha256"]
         new_project_hash = journal["new_project_sha256"]
-        if current_project_hash not in {old_project_hash, new_project_hash}:
+        current_production = _safe_dict(current_project.get("production"))
+        current_reconciliation = _safe_dict(current_production.get("reconciliation"))
+        rollback_marker_applied = (
+            current_reconciliation.get("journal_id") == run_id
+            and current_reconciliation.get("outcome") == "restored_previous_state"
+        )
+        if current_project_hash not in {old_project_hash, new_project_hash} and not rollback_marker_applied:
             raise ProductionJournalError("production_journal_live_project_hash_diverged")
         live_manifest = export_tree_manifest(live_exports)
         stage_manifest = export_tree_manifest(staging_root / "exports" / project_id) if staging_root.exists() else {"exists": False, "entries": [], "sha256": "absent"}
@@ -996,7 +1005,7 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
         if any(expected_present) and not all(expected_present):
             raise ProductionJournalError("production_journal_partial_ledger_commit")
         ledger_committed = bool(expected_revisions) and all(expected_present)
-        if expected_revisions and not ledger_committed:
+        if expected_revisions and not ledger_committed and not rollback_marker_applied:
             if not staging_root.exists():
                 raise ProductionJournalError("production_journal_staged_ledger_missing")
             staged_records = _read_verified_ledger_records(staging_root)
@@ -1021,7 +1030,7 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
                 or phase in {"exports_swapped", "metadata_committed", "ledger_committed", "resolved_commit"}
             )
         )
-        rollback_proven = (
+        rollback_proven = rollback_marker_applied or (
             live_hash == old_hash
             and current_project_hash == old_project_hash
             and not ledger_committed
@@ -1087,34 +1096,52 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
                 "updated_at": now_iso(),
             })
             _upsert_reconciled_run(run_record)
-            update_json_item(
-                PROJECTS_FILE,
-                project_id,
-                lambda current: {
-                    **current,
-                    "production": {
-                        "run_id": run_id,
-                        "state": "failed",
-                        "staging_cleanup_ok": True,
-                        "reconciliation": {"outcome": "restored_previous_state", "journal_id": run_id, "reconciled_at": now_iso()},
-                    },
-                    "updated_at": now_iso(),
-                } if snapshot_sha256(current) == old_project_hash else current,
-            )
-            update_journal(journal_path, {"phase": "resolved_rollback", "resolved_at": now_iso(), "reconciliation_outcome": "restored_previous_state"})
-            archive_journal(storage_root, journal_path, "rolled-back")
+            if not rollback_marker_applied:
+                update_json_item(
+                    PROJECTS_FILE,
+                    project_id,
+                    lambda current: {
+                        **current,
+                        "production": {
+                            "run_id": run_id,
+                            "state": "failed",
+                            "staging_cleanup_ok": True,
+                            "reconciliation": {
+                                "outcome": "restored_previous_state",
+                                "journal_id": run_id,
+                                "reconciled_at": now_iso(),
+                            },
+                        },
+                        "updated_at": now_iso(),
+                    } if snapshot_sha256(current) == old_project_hash else (
+                        current if (
+                            _safe_dict(_safe_dict(current.get("production")).get("reconciliation")).get("journal_id") == run_id
+                            and _safe_dict(_safe_dict(current.get("production")).get("reconciliation")).get("outcome") == "restored_previous_state"
+                        ) else (_ for _ in ()).throw(ProductionJournalError("production_journal_project_changed_during_rollback"))
+                    ),
+                )
+            # Preserve staging before archive: the collector only sees the disposable root.
+            update_journal(journal_path, {
+                "phase": "resolved_rollback",
+                "resolved_at": journal.get("resolved_at") or now_iso(),
+                "reconciliation_outcome": "restored_previous_state",
+            })
+            evidence_root = storage_root / "temp" / "production-staging-evidence"
+            evidence_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            try:
+                os.chmod(evidence_root, 0o700)
+            except OSError:
+                pass
+            evidence_path = evidence_root / run_id
             if staging_root.exists():
-                evidence_root = storage_root / "temp" / "production-staging-evidence"
-                evidence_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-                try:
-                    os.chmod(evidence_root, 0o700)
-                except OSError:
-                    pass
-                evidence_path = evidence_root / run_id
                 if evidence_path.exists():
                     raise ProductionJournalError("production_journal_evidence_collision")
                 os.replace(staging_root, evidence_path)
                 fsync_directory(evidence_root)
+                fsync_directory(staging_root.parent)
+            elif evidence_path.exists() and (evidence_path.is_symlink() or not evidence_path.is_dir()):
+                raise ProductionJournalError("production_journal_evidence_path_unsafe")
+            archive_journal(storage_root, journal_path, "rolled-back")
             return {"run_id": run_id, "outcome": "restored_previous_state"}
 
         raise ProductionJournalError("production_journal_state_ambiguous_fail_closed")
@@ -1124,7 +1151,23 @@ def reconcile_incomplete_production_transactions() -> List[Dict[str, Any]]:
     storage_root = APP_CONFIG.storage_root.expanduser().resolve()
     outcomes = []
     for journal_path in list_incomplete_journals(storage_root):
-        outcomes.append(_reconcile_one_production_journal(journal_path))
+        try:
+            outcomes.append(_reconcile_one_production_journal(journal_path))
+        except ProductionJournalError as exc:
+            project_id = "unknown"
+            try:
+                candidate = json.loads(journal_path.read_text(encoding="utf-8"))
+                if isinstance(candidate, dict) and isinstance(candidate.get("project_id"), str):
+                    project_id = candidate["project_id"]
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                pass
+            raise ProductionJournalError(
+                "production_reconciliation_blocked "
+                f"journal={journal_path} project={project_id} reason={exc}. "
+                "Action: preserve this journal, project exports, backups and evidence; "
+                "inspect the journal and matching hashes, then perform a reviewed recovery. "
+                "Do not delete or rewrite evidence automatically."
+            ) from exc
     return outcomes
 
 
