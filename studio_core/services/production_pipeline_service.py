@@ -294,9 +294,8 @@ def _run_manual_outputs(
     return result
 
 
-def _prepare_staging_root(run_id: str, project_id: str) -> Path:
+def _prepare_staging_root(staging_root: Path, project_id: str) -> Path:
     storage_root = APP_CONFIG.storage_root.expanduser().resolve()
-    staging_root = storage_root / "temp" / "production-staging" / run_id
     staging_root.mkdir(parents=True, exist_ok=False)
     for folder in ("data", "uploads", "assets", "voices", "covers"):
         source = storage_root / folder
@@ -444,7 +443,8 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
     _append_log(logs, f"Runtime carregado: {runtime.get('name', '')} ({runtime.get('slug', '')}).")
 
     try:
-        staging_root = _prepare_staging_root(run_id, project_id)
+        staging_root = APP_CONFIG.storage_root.expanduser().resolve() / "temp" / "production-staging" / run_id
+        _prepare_staging_root(staging_root, project_id)
         baseline_artifacts = _snapshot_staged_artifacts(staging_root)
         _append_log(logs, "Artefactos direcionados para staging isolado; outputs do projeto permanecem inalterados até ao commit final.")
         with storage_root_context(staging_root):
