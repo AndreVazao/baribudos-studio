@@ -6,6 +6,8 @@ This draft closes the remaining local-engine boundary work only where the implem
 
 ## Authentication and process creation
 
+- Tauri exposes only the three native session-keyring commands (`get`, `set`, `clear`); it does not expose arbitrary filesystem or process execution commands. The desktop WebView CSP now restricts script sources and permits only the local Studio API and Tauri IPC as connection targets.
+
 - Local engine start/stop routes remain owner/admin-only and are subject to the application-wide bearer-session gate and operation authorization matrix.
 - Internal illustration, audiobook and voice-preview services may inspect an engine, but their `ensure` calls no longer start processes. Process creation is reserved for the authenticated engine-manager API.
 - Process creation uses a fixed executable and argument vector, `shell=False`, a fixed working directory and no command string interpolation.
@@ -27,7 +29,7 @@ This draft closes the remaining local-engine boundary work only where the implem
 - On POSIX, the installer restricts the engine directory tree to owner-only directory permissions (`0700`).
 - On Windows, the installer uses the operating system's `whoami.exe` to obtain the current user SID and `icacls.exe` with a fixed argument vector to remove inherited ACLs and grant full control only to that SID and SYSTEM across the engine directory tree.
 - The ACL implementation is present, but a real Windows runtime ACL inspection has not been performed in this execution environment. Windows behavior is therefore **implemented but not independently verified on a real Windows host**. A Windows CI build is not equivalent to inspecting the resulting NTFS ACLs on the user's machine.
-- Existing directories are secured when the local engine installer is run again. No action is taken on André's computer by this change.
+- Existing directories are secured and old unauthenticated start scripts are removed when the local engine installer is run again. No action is taken on André's computer by this change.
 
 ## Required negative tests
 
