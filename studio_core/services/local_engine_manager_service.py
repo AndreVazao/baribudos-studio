@@ -13,7 +13,7 @@ from typing import Any, Dict
 
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
-from studio_core.services.local_engine_security import resolve_engine_path, spawn_fixed_process
+from studio_core.services.local_engine_security import resolve_engine_path, spawn_fixed_process, validate_loopback_api_url
 
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
 LOCAL_ENGINE_STATE_FILE = "data/local_engine_state.json"
@@ -69,9 +69,9 @@ def _provider_runtime_url(provider: str, status: Dict[str, Any]) -> str:
     providers = _safe_dict(status.get("providers", {}))
 
     if provider == "automatic1111":
-        return _safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url", "http://127.0.0.1:7860"))
+        return validate_loopback_api_url(_safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url", "http://127.0.0.1:7860")))
     if provider == "stable_diffusion":
-        return _safe_text(_safe_dict(providers.get("comfyui", {})).get("api_url", "http://127.0.0.1:8188"))
+        return validate_loopback_api_url(_safe_text(_safe_dict(providers.get("comfyui", {})).get("api_url", "http://127.0.0.1:8188")))
     return ""
 
 
