@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from studio_core.core.config import APP_CONFIG
-from studio_core.services.local_engine_security import resolve_engine_path, spawn_fixed_process
+from studio_core.services.local_engine_security import resolve_engine_path, spawn_fixed_process, secure_engine_directory, validate_loopback_api_url
 from studio_core.services import local_engine_manager_service, local_audio_engine_manager_service, local_audio_installer_service
 from studio_core.services.auth_principal import require_api_auth
 from fastapi import HTTPException, Request
@@ -107,6 +107,9 @@ class LocalEngineSecurityTests(unittest.TestCase):
             namespace["_require_engine_auth"](None)
         self.assertEqual(raised.exception.status_code, 401)
         namespace["_require_engine_auth"](f"Bearer {token}")
+        with self.assertRaises(HTTPException):
+            namespace["authenticated_health"](None)
+        self.assertEqual(namespace["authenticated_health"](f"Bearer {token}"), {"ok": True})
 
     def test_audio_server_rejects_output_traversal_and_external_paths(self):
         outside = self.root / "outside"
@@ -159,6 +162,32 @@ class LocalEngineSecurityTests(unittest.TestCase):
         self.assertIn("127.0.0.1", args[0])
         self.assertIs(kwargs["shell"] if "shell" in kwargs else False, False)
         self.assertEqual(kwargs["cwd"], str(engine_root.resolve()))
+
+
+    def test_loopback_api_url_rejects_remote_hosts(self):
+        self.assertEqual(validate_loopback_api_url("http://127.0.0.1:8020"), "http://127.0.0.1:8020")
+        with self.assertRaisesRegex(ValueError, "engine_api_url_must_be_loopback"):
+            validate_loopback_api_url("http://192.0.2.10:8020")
+
+    def test_private_engine_directories_get_owner_only_posix_permissions(self):
+        if os.name == "nt":
+            self.skipTest("NTFS ACL behavior requires a real Windows host.")
+        root = self.storage / "secure-engine"
+        nested = root / "models"
+        nested.mkdir(parents=True)
+        secure_engine_directory(root)
+        import stat
+        self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(nested.stat().st_mode), 0o700)
+
+    def test_internal_audio_ensure_never_spawns_a_process(self):
+        with patch.object(local_audio_engine_manager_service, "get_local_audio_engine_status", return_value={"providers": {"xtts": {"running": False}}}), patch.object(
+            local_audio_engine_manager_service, "start_audio_provider"
+        ) as start:
+            result = local_audio_engine_manager_service.ensure_audio_provider_running("xtts")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "engine_start_requires_authenticated_api")
+        start.assert_not_called()
 
 
 if __name__ == "__main__":
