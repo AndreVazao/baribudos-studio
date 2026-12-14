@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
@@ -188,6 +189,18 @@ class LocalEngineSecurityTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["reason"], "engine_start_requires_authenticated_api")
         start.assert_not_called()
+
+
+    def test_tauri_webview_csp_does_not_allow_inline_scripts_or_remote_connections(self):
+        config_path = Path(__file__).resolve().parents[1] / "client" / "mobile-app" / "src-tauri" / "tauri.conf.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        csp = config["app"]["security"]["csp"]
+        self.assertIn("script-src 'self'", csp)
+        self.assertIn("ipc:", csp)
+        self.assertIn("http://127.0.0.1:8787", csp)
+        self.assertIn("object-src 'none'", csp)
+        self.assertNotIn("'unsafe-eval'", csp)
+        self.assertNotIn("https:", csp)
 
 
 if __name__ == "__main__":
