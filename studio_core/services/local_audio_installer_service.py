@@ -216,7 +216,7 @@ try:
 except Exception:
     TTS = None
 
-app = FastAPI(title="Baribudos Coqui TTS")
+app = FastAPI(title="Baribudos Coqui TTS", docs_url=None, redoc_url=None, openapi_url=None)
 
 STORAGE_ROOT = Path(os.getenv("BARIBUDOS_STORAGE_ROOT", "")).expanduser().resolve()
 
@@ -335,7 +335,7 @@ try:
 except Exception:
     TTS = None
 
-app = FastAPI(title="Baribudos XTTS")
+app = FastAPI(title="Baribudos XTTS", docs_url=None, redoc_url=None, openapi_url=None)
 
 STORAGE_ROOT = Path(os.getenv("BARIBUDOS_STORAGE_ROOT", "")).expanduser().resolve()
 
