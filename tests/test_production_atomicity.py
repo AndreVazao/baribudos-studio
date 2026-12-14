@@ -10,6 +10,7 @@ from studio_core.services import audiobook_service as audiobook
 from studio_core.services import production_pipeline_service as pipeline
 from studio_core.services import website_bundle_service as bundles
 from studio_core.services import local_audio_installer_service as audio_installer
+from studio_core.services import publication_package_service as packages
 from studio_core.core.config import resolve_storage_path
 
 
@@ -123,6 +124,87 @@ class ProductionAtomicityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "bundle_project_not_publishable"):
                 bundles.publish_commerce_group_to_website("bundle-1")
             website_request.assert_not_called()
+
+
+    def _assert_bundle_rejected(self, group, projects, expected_error):
+        with patch.object(bundles, "_load_group", return_value=group), \\
+             patch.object(bundles, "read_json", return_value=projects), \\
+             patch.object(bundles, "build_publication_package", side_effect=lambda project: {
+                 "ready_for_publish": project.get("id") == "ready-project"
+             }), \\
+             patch.object(bundles, "_request_json") as website_request:
+            with self.assertRaisesRegex(ValueError, expected_error):
+                bundles.publish_commerce_group_to_website("bundle-1")
+            website_request.assert_not_called()
+
+    def test_bundle_rejects_mixed_ready_project_and_unready_product_references(self):
+        projects = [
+            {"id": "ready-project", "product_id": "ready-product"},
+            {"id": "unready-project", "product_id": "unready-product"},
+        ]
+        group = {"id": "bundle-1", "items": [{
+            "project_id": "ready-project", "product_id": "unready-product", "type": "ebook"
+        }]}
+        self._assert_bundle_rejected(group, projects, "bundle_project_reference_mismatch")
+
+    def test_bundle_rejects_unknown_product_reference(self):
+        group = {"id": "bundle-1", "items": [{"product_id": "unknown-product"}]}
+        self._assert_bundle_rejected(group, [{"id": "ready-project"}], "bundle_project_reference_missing")
+
+    def test_bundle_rejects_slug_for_unready_project(self):
+        group = {"id": "bundle-1", "items": [{"slug": "unready-slug"}]}
+        projects = [{"id": "unready-project", "slug": "unready-slug"}]
+        self._assert_bundle_rejected(group, projects, "bundle_project_not_publishable")
+
+    def test_bundle_rejects_item_without_verifiable_project_reference(self):
+        group = {"id": "bundle-1", "items": [{"title": "Sem referência", "type": "ebook"}]}
+        self._assert_bundle_rejected(group, [{"id": "ready-project"}], "no_verifiable_reference")
+
+    def test_bundle_rejects_colliding_project_identifiers(self):
+        group = {"id": "bundle-1", "items": [{"project_id": "duplicate-id"}]}
+        projects = [{"id": "duplicate-id"}, {"id": "other-project", "product_id": "duplicate-id"}]
+        self._assert_bundle_rejected(group, projects, "bundle_project_reference_collision")
+
+    def test_development_system_tts_is_not_an_announced_commercial_format(self):
+        project = {
+            "id": "project-fallback",
+            "saga_slug": "baribudos",
+            "language": "pt-PT",
+            "outputs": {
+                "audiobook": {
+                    "pt-PT": {
+                        "file_path": "/private/exports/fallback.wav",
+                        "provider": "system_tts",
+                        "voice_quality_class": "development_fallback",
+                        "final_voice_eligible": False,
+                    }
+                }
+            },
+        }
+        runtime = {
+            "metadata": {},
+            "resolved": {},
+            "default_language": "pt-PT",
+            "name": "Baribudos",
+            "main_characters": [],
+        }
+        with patch.object(packages, "load_saga_runtime", return_value=runtime), \\
+             patch.object(packages, "_resolve_typography", return_value={}), \\
+             patch.object(packages, "_resolve_audio_credits", return_value={}), \\
+             patch.object(packages, "_check_required_fields", return_value=[]), \\
+             patch.object(packages, "_check_recommended_fields", return_value=[]), \\
+             patch.object(packages, "_story_origin_validation", return_value={"ok": True, "error": ""}), \\
+             patch.object(packages, "_build_public_assets", return_value={}), \\
+             patch.object(packages, "resolve_brand_assets", return_value={}), \\
+             patch.object(packages, "_validate_artifact", return_value={"ok": True, "sha256": "valid"}):
+            package = packages.build_publication_package(project)
+
+        self.assertFalse(package["checks"]["output_presence"]["audiobook"])
+        self.assertNotIn("audiobook", package["website_payload"]["formats"])
+        self.assertEqual(
+            package["checks"]["artifact_validation"]["audiobook"]["pt-PT"]["error"],
+            "audiobook_voice_not_final_eligible",
+        )
 
 
 if __name__ == "__main__":
