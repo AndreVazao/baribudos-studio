@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from fastapi import Form, HTTPException, Path as FastAPIPath
+from fastapi import Form, HTTPException, Path as FastAPIPath, Request
 
 from studio_core.core.config import APP_CONFIG, resolve_storage_path
 
@@ -90,6 +90,22 @@ def project_write_lock_path_dependency(project_id: str = FastAPIPath(...)):
     """FastAPI dependency for project write routes whose ID is in the URL."""
     try:
         with project_write_lock(str(project_id), timeout_seconds=0.25):
+            yield
+    except ProjectWriteLockBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+async def project_write_lock_payload_dependency(request: Request):
+    """Lock a project identified in a JSON request body, before route execution."""
+    try:
+        payload = await request.json()
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="JSON payload inválido.")
+    project_id = str(payload.get("project_id") or "").strip() if isinstance(payload, dict) else ""
+    if not project_id:
+        raise HTTPException(status_code=400, detail="project_id é obrigatório.")
+    try:
+        with project_write_lock(project_id, timeout_seconds=0.25):
             yield
     except ProjectWriteLockBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
