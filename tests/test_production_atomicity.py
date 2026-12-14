@@ -202,7 +202,7 @@ class ProductionAtomicityTests(unittest.TestCase):
         self.assertFalse(package["checks"]["output_presence"]["audiobook"])
         self.assertNotIn("audiobook", package["website_payload"]["formats"])
         self.assertEqual(
-            package["checks"]["artifact_validation"]["audiobook"]["pt-PT"]["error"],
+            package["checks"]["output_presence"]["artifact_validation"]["audiobook"]["pt-PT"]["error"],
             "audiobook_voice_not_final_eligible",
         )
 
