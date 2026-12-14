@@ -69,6 +69,12 @@ def _windows_setup_bat(paths: Dict[str, str]) -> str:
 setlocal
 
 echo [Baribudos Studio] Local Audio setup started...
+where espeak-ng >nul 2>nul
+if errorlevel 1 where espeak >nul 2>nul
+if errorlevel 1 (
+  echo eSpeak-NG em falta. Instala eSpeak-NG antes de usar o fallback TTS de desenvolvimento.
+  exit /b 1
+)
 
 where python >nul 2>nul
 if errorlevel 1 (
@@ -136,6 +142,10 @@ def _linux_setup_sh(paths: Dict[str, str]) -> str:
     return f"""#!/usr/bin/env bash
 set -e
 
+if ! command -v espeak-ng >/dev/null 2>&1 && ! command -v espeak >/dev/null 2>&1; then
+  echo "eSpeak-NG em falta. Instala espeak-ng antes de usar o fallback TTS de desenvolvimento."
+  exit 1
+fi
 command -v python3 >/dev/null 2>&1 || {{ echo "Python3 nao encontrado"; exit 1; }}
 
 if [ ! -d "{coqui}/venv" ]; then
@@ -373,6 +383,7 @@ def setup_local_audio_installer(payload: Dict[str, Any] | None = None) -> Dict[s
         _write_script(scripts_root / "start-coqui-tts.sh", _linux_start_coqui_sh(paths), executable=True)
         _write_script(scripts_root / "start-xtts.sh", _linux_start_xtts_sh(paths), executable=True)
 
+    espeak_available = _command_exists("espeak-ng") or _command_exists("espeak")
     status = {
         "id": str(uuid4()),
         "configured_at": now_iso(),
@@ -380,11 +391,14 @@ def setup_local_audio_installer(payload: Dict[str, Any] | None = None) -> Dict[s
         "paths": paths,
         "requirements": {
             "python": _command_exists("python") or _command_exists("python3"),
+            "espeak_ng_development_fallback": espeak_available,
         },
         "providers": {
             "system_tts": {
-                "available": True,
-                "enabled": True,
+                "available": espeak_available,
+                "enabled": espeak_available,
+                "classification": "development_fallback_only",
+                "final_voice_eligible": False,
             },
             "coqui_tts": {
                 "installed": True,
@@ -398,7 +412,7 @@ def setup_local_audio_installer(payload: Dict[str, Any] | None = None) -> Dict[s
             },
         },
         "default_provider": "system_tts",
-        "fallback_provider": "system_tts",
+        "fallback_provider": "system_tts" if espeak_available else "",
     }
 
     write_json(LOCAL_AUDIO_STATUS_FILE, status)
