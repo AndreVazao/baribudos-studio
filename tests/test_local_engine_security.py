@@ -12,6 +12,12 @@ from studio_core.services.local_engine_security import resolve_engine_path, spaw
 from studio_core.services import local_engine_manager_service, local_audio_engine_manager_service, local_audio_installer_service
 from studio_core.services.auth_principal import require_api_auth
 from fastapi import HTTPException, Request
+from fastapi.testclient import TestClient
+from studio_core.api import main as studio_api
+from studio_core.services import ai_runtime_bootstrap
+from studio_core.services.auth_principal import AuthenticatedPrincipal, get_current_principal
+from studio_core.services.operation_authorization import require_operation_authorization
+from studio_core.api.routes import local_engine_manager as local_engine_manager_route
 
 
 class LocalEngineSecurityTests(unittest.TestCase):
