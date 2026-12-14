@@ -6,6 +6,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from fastapi import HTTPException
 from unittest.mock import patch
 
 from studio_core.core.config import APP_CONFIG
@@ -13,6 +14,7 @@ from studio_core.services import production_pipeline_service as pipeline
 from studio_core.services.project_write_lock_service import (
     ProjectWriteLockBusy,
     project_write_lock,
+    project_write_lock_dependency,
 )
 
 
@@ -65,6 +67,18 @@ class ProjectWriteLockTests(unittest.TestCase):
                     release.set()
                     worker.join(timeout=2)
                 self.assertFalse(worker.is_alive())
+
+
+    def test_manual_upload_dependency_returns_clear_conflict_when_project_is_busy(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(APP_CONFIG, "storage_root", Path(temp_dir)):
+                with project_write_lock("project-upload"):
+                    dependency = project_write_lock_dependency("project-upload")
+                    with self.assertRaises(HTTPException) as raised:
+                        next(dependency)
+                    self.assertEqual(raised.exception.status_code, 409)
+                    self.assertIn("project_write_lock_busy:project-upload", str(raised.exception.detail))
+
 
     def test_different_projects_do_not_share_a_lock(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
