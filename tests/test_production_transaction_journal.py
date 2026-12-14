@@ -288,6 +288,11 @@ class ProductionTransactionJournalTests(unittest.TestCase):
     def test_collector_never_deletes_staging_owned_by_incomplete_journal(self) -> None:
         with patch.object(APP_CONFIG, "storage_root", self.root):
             self._journal("prepared")
+            (self.stage / "run-manifest.json").write_text(json.dumps({
+                "run_id": "run-journal",
+                "project_id": "project-journal",
+                "created_at_epoch": 1,
+            }), encoding="utf-8")
             self.assertEqual(pipeline.collect_abandoned_production_staging(min_age_seconds=0), [])
             self.assertTrue(self.stage.exists())
 
