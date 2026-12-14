@@ -38,6 +38,11 @@ _REQUEST_PRINCIPAL: ContextVar[AuthenticatedPrincipal | None] = ContextVar("bari
 _REQUEST_AUTHORIZATION: ContextVar[tuple[str, str, str] | None] = ContextVar("baribudos_request_authorization", default=None)
 
 
+def set_current_request_principal(principal: "AuthenticatedPrincipal") -> None:
+    """Bind the verified server-side principal to the current request context."""
+    _REQUEST_PRINCIPAL.set(principal)
+
+
 def current_request_authorization() -> tuple[str, str, str] | None:
     """Return the operation tag/class/path authorized for the current request."""
     return _REQUEST_AUTHORIZATION.get()
