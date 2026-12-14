@@ -205,6 +205,7 @@ python -m uvicorn server_xtts:app --host 127.0.0.1 --port 8030
 def _coqui_server_py() -> str:
     return """from __future__ import annotations
 
+import hmac
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -291,11 +292,13 @@ def synthesize(payload: SynthesizePayload, request: Request):
 def _xtts_server_py() -> str:
     return """from __future__ import annotations
 
+import hmac
 import os
+import stat
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
 try:
