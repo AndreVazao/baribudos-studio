@@ -925,6 +925,8 @@ def _upsert_reconciled_run(record: Dict[str, Any]) -> None:
 
 def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = False) -> Dict[str, Any]:
     storage_root = APP_CONFIG.storage_root.expanduser().resolve()
+    if not journal_path.exists():
+        return {"run_id": journal_path.stem, "outcome": "already_resolved"}
     journal = read_journal(journal_path)
     run_id = str(journal["run_id"])
     project_id = str(journal.get("project_id") or "").strip()
@@ -958,6 +960,9 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
         raise ProductionJournalError("production_journal_revision_manifest_invalid")
 
     with (nullcontext() if lock_held else project_write_lock(project_id)):
+        if not journal_path.exists():
+            return {"run_id": run_id, "outcome": "already_resolved"}
+        journal = read_journal(journal_path)
         current_project = _get_project(project_id)
         if not current_project:
             raise ProductionJournalError("production_journal_project_missing")
@@ -1067,6 +1072,7 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
             run_record.update({
                 "state": "failed",
                 "revision_ledger_commit": "not_committed",
+                "staging_cleanup_ok": True,
                 "reconciliation": {"outcome": "restored_previous_state", "journal_id": run_id, "reconciled_at": now_iso()},
                 "logs": list(run_record.get("logs") or []) + [{
                     "at": now_iso(), "level": "warning",
@@ -1083,6 +1089,7 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
                     "production": {
                         "run_id": run_id,
                         "state": "failed",
+                        "staging_cleanup_ok": True,
                         "reconciliation": {"outcome": "restored_previous_state", "journal_id": run_id, "reconciled_at": now_iso()},
                     },
                     "updated_at": now_iso(),
