@@ -112,7 +112,7 @@ class VerifiedArtifactTests(unittest.TestCase):
         fake = packages._extract_output_presence({
             "covers": {"file_path": str(self.root / "does-not-exist.png")},
             "epub": {"pt-PT": {"file_path": str(self.root / "missing.epub")}},
-        })
+        }, "pt-PT")
         self.assertFalse(fake["covers"])
         self.assertFalse(fake["epub"])
 
