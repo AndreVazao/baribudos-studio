@@ -16,15 +16,16 @@ from studio_core.services.project_route_auth import assert_project_access
 # Every registered API tag is deliberately assigned to one policy family. The
 # families describe the capability boundary, not a corporate organization.
 OWNER_ONLY_TAGS = frozenset({
+    "commerce-groups", "sponsors", "sponsorship-scopes", "website-contract",
     "db-control", "deploy-control", "diagnostics", "local-ai",
     "local-audio", "local-audio-engine-manager", "local-engine-manager",
     "pairing", "secret-control", "settings", "system-smoke",
     "system-smoke-v1", "updater", "users", "website-admin",
-    "website-bundle-reconcile", "website-visual-set-reconcile",
+    "website-bundles-reconcile", "website-visual-sets-reconcile",
     "website-control",
 })
 PROJECT_TAGS = frozenset({
-    "age-badges", "audio-cast", "audio-cast-preview", "audiobooks",
+    "projects", "v1-readiness", "age-badges", "audio-cast", "audio-cast-preview", "audiobooks",
     "covers", "distribution-hub", "ebooks", "editorial-engine",
     "editorial-media", "editorial-production", "factory", "final-media",
     "illustration-assets", "illustration-generation", "illustration-pipeline",
@@ -40,7 +41,7 @@ FAMILY_TAGS = frozenset({
     "marketplace-visuals", "persistent-memory", "saga-loader",
     "saga-runtime", "saga-visual-sets", "sagas", "sponsors",
     "sponsorship-scopes", "storefront", "website-bundles",
-    "website-contract", "website-visual-sets", "v1-readiness",
+    "website-visual-sets",
 })
 PUBLIC_TAGS = frozenset({"health", "public-assets"})
 
@@ -79,16 +80,6 @@ def _project_id_from_request(request: Request) -> str:
         value = source.get("project_id")
         if value:
             return str(value).strip()
-
-    content_type = request.headers.get("content-type", "").lower()
-    try:
-        if "application/json" in content_type:
-            body = awaitable = None
-            # The async body parser is used by the caller below.
-        elif "application/x-www-form-urlencoded" in content_type:
-            return ""
-    except Exception:
-        return ""
     return ""
 
 
@@ -128,6 +119,8 @@ async def require_operation_authorization(
     if principal is None:
         return
 
+    if not tags and method == "GET" and path == "/api/health":
+        return
     if len(tags) != 1:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Operação sem política de autorização.")
     tag = str(tags[0]).strip().lower()
