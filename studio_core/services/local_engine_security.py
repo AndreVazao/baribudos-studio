@@ -5,6 +5,7 @@ import os
 import stat
 import subprocess
 from pathlib import Path
+import secrets
 from typing import Sequence
 
 from studio_core.services.auth_principal import current_request_principal
@@ -71,3 +72,22 @@ def spawn_fixed_argv(argv: Sequence[str], *, cwd: Path, env: dict[str, str]):
         creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0,
         start_new_session=os.name != "nt",
     )
+
+
+
+def write_engine_guard_file(root: str | Path, relative_parts: Sequence[str], content: str) -> Path:
+    """Atomically write a server-authored guard file beneath an engine root."""
+    if not relative_parts:
+        raise LocalEngineSecurityError("Guard file path is empty.")
+    parent = resolve_engine_path(root, *relative_parts[:-1], must_exist=False)
+    parent.mkdir(parents=True, exist_ok=True)
+    _assert_no_reparse_components(parent)
+    target = resolve_engine_path(root, *relative_parts, must_exist=False)
+    temporary = parent / f".baribudos-{secrets.token_hex(8)}.tmp"
+    try:
+        temporary.write_text(content, encoding="utf-8")
+        _assert_no_reparse_components(temporary)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return resolve_engine_path(root, *relative_parts, must_exist=True)
