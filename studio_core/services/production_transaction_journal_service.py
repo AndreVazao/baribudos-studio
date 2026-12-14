@@ -125,7 +125,11 @@ def write_journal(storage_root: Path, payload: Dict[str, Any]) -> Path:
     if not run_id or "/" in run_id or "\\" in run_id or run_id in {".", ".."}:
         raise ProductionJournalError("production_journal_invalid_run_id")
     journal_dir = storage_root / JOURNAL_DIRECTORY
-    journal_dir.mkdir(parents=True, exist_ok=True)
+    journal_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(journal_dir, 0o700)
+    except OSError:
+        pass
     path = journal_dir / (run_id + ".json")
     if path.exists():
         raise ProductionJournalError("production_journal_already_exists")
@@ -176,7 +180,11 @@ def archive_journal(storage_root: Path, path: Path, outcome: str) -> Path:
         raise ProductionJournalError("production_journal_archive_outcome_invalid")
     payload = read_journal(path)
     archive_dir = storage_root / ARCHIVE_DIRECTORY / outcome
-    archive_dir.mkdir(parents=True, exist_ok=True)
+    archive_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(archive_dir, 0o700)
+    except OSError:
+        pass
     if archive_dir.is_symlink():
         raise ProductionJournalError("production_journal_archive_directory_unsafe")
     destination = archive_dir / path.name
