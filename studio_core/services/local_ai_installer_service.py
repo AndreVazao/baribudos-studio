@@ -10,6 +10,7 @@ from uuid import uuid4
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
 from studio_core.core.config import resolve_storage_path
+from studio_core.services.windows_acl import apply_windows_acl
 
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
 
@@ -281,6 +282,10 @@ def setup_local_ai_installer(payload: Dict[str, Any] | None = None) -> Dict[str,
         _write_script(scripts_root / "setup-local-ai.sh", _build_linux_setup_sh(paths), executable=True)
         _write_script(scripts_root / "start-comfyui.sh", _build_linux_start_comfy_sh(paths), executable=True)
         _write_script(scripts_root / "start-automatic1111.sh", _build_linux_start_a1111_sh(paths), executable=True)
+
+    if os_name == "windows":
+        for key in ("comfyui_root", "automatic1111_root", "models_root", "downloads_root", "outputs_root", "scripts_root"):
+            apply_windows_acl(paths[key], recursive=True, directory=True)
 
     status = _initial_status(paths, os_name)
     write_json(LOCAL_AI_STATUS_FILE, status)
