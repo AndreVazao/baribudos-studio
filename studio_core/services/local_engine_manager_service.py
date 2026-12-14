@@ -108,7 +108,7 @@ def _engine_command(provider: str, status: Dict[str, Any]) -> tuple[list[str], P
         engine_root = resolve_engine_path(root, "automatic1111")
         python = resolve_engine_path(engine_root, "venv", "Scripts" if _is_windows() else "bin", "python.exe" if _is_windows() else "python")
         entry = resolve_engine_path(engine_root, "launch.py")
-        return [str(python), str(entry), "--api", "--listen", "--port", "7860"], engine_root, os.environ.copy()
+        return [str(python), str(entry), "--api", "--port", "7860"], engine_root, os.environ.copy()
     raise ValueError("Provider inválido para arranque local.")
 
 
@@ -160,7 +160,7 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
     state[provider] = {
         "started_at": now_iso(),
         "pid": process.pid,
-        "script_path": str(script_path),
+        "working_directory": str(working_directory),
         "running": False,
         "timeout": True,
     }
