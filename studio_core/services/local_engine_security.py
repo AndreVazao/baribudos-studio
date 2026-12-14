@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import os
 import stat
 import subprocess
@@ -73,6 +75,43 @@ def resolve_engine_path(root_value: str | os.PathLike[str], *parts: str) -> Path
         raise ValueError("engine_path_outside_root") from exc
     return resolved
 
+
+
+def secure_engine_directory(path: str | os.PathLike[str]) -> None:
+    directory = Path(path)
+    _assert_no_link_components(directory)
+    if os.name != "nt":
+        os.chmod(directory, 0o700)
+        return
+
+    system_root = Path(os.environ.get("SystemRoot", r"C:\\Windows"))
+    whoami = system_root / "System32" / "whoami.exe"
+    icacls = system_root / "System32" / "icacls.exe"
+    if not whoami.is_file() or not icacls.is_file():
+        raise OSError("windows_acl_tools_unavailable")
+    identity = subprocess.run(
+        [str(whoami), "/user", "/fo", "csv", "/nh"],
+        shell=False,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    rows = list(csv.reader(io.StringIO(identity.stdout)))
+    if not rows or len(rows[0]) < 2 or not rows[0][1].startswith("S-1-"):
+        raise OSError("windows_current_user_sid_unavailable")
+    user_sid = rows[0][1]
+    subprocess.run(
+        [
+            str(icacls), str(directory), "/inheritance:r", "/grant:r",
+            f"*{user_sid}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "/T", "/C",
+        ],
+        shell=False,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
 
 def spawn_fixed_process(
     argv: Sequence[str | os.PathLike[str]],
