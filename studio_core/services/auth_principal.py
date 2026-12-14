@@ -35,6 +35,19 @@ class AuthenticatedPrincipal:
 
 
 _REQUEST_PRINCIPAL: ContextVar[AuthenticatedPrincipal | None] = ContextVar("baribudos_request_principal", default=None)
+_REQUEST_AUTHORIZATION: ContextVar[tuple[str, str, str] | None] = ContextVar("baribudos_request_authorization", default=None)
+
+
+def current_request_authorization() -> tuple[str, str, str] | None:
+    """Return the operation tag/class/path authorized for the current request."""
+    return _REQUEST_AUTHORIZATION.get()
+
+
+def set_current_request_authorization(tag: str, operation_class: str, path: str) -> None:
+    """Set the server-derived authorization context after the global matrix runs."""
+    _REQUEST_AUTHORIZATION.set((str(tag), str(operation_class), str(path)))
+
+
 
 
 def _session_manager() -> SessionManager:
