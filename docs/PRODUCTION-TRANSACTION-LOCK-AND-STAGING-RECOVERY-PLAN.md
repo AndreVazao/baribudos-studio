@@ -45,3 +45,19 @@ Give each staging run a manifest containing run ID, project ID, creation/heartbe
 
 ## Non-claims
 This slice does not prove a real story provider is configured, live illustrations preserve the official character sheet, André's voice is available for audiobooks, or real Website publication works. No audiobook may be announced until a final-voice-eligible provider and artefact are verified.
+
+
+## Implementation notes for PR #114
+
+- The optional project_id upload dependency now yields normally when the field is absent; the global/editorial asset upload path is covered by an API regression test.
+- The staging collector does not call os.kill or send process signals. It uses the same cross-process project lock as production, revalidates the manifest after acquiring that lock, and applies the age/path-containment checks. Active staging is represented in tests by a real held project lock, not a PID-only fixture.
+- Manual project writers now share the project lock: cover build, EPUB export, audiobook export, video export, final media rendering/export, editorial engine mutations, editorial production, editorial media generation, story approvals, story source import/lock, illustration queue/import, and project asset upload. Lock contention returns HTTP 409. Project media readers use a bounded 250 ms lock wait rather than waiting for the production lock's 30-second default.
+- The two missing-eSpeak audiobook tests pin APP_CONFIG.environment="test" and mock the executable lookup, so their expected missing-dependency behavior is independent of the host environment. The cloud integration suite separately declares FFmpeg/FFprobe/eSpeak in its skip guard and installs those tools in CI.
+- A revision-ledger commit that reaches its replace/verification phase but cannot establish the final result is recorded as commit_outcome_uncertain, not falsely as failed_or_not_committed.
+
+## Explicitly deferred risks
+
+1. **Crash recovery between exports/project metadata and the revision ledger.** A process/power loss can still occur after export and project metadata commit but before the ledger commit. Closing this requires a durable transaction journal plus startup reconciliation/replay (including idempotent restoration of backups and ledger state). It is deliberately not approximated with unsafe best-effort cleanup in this slice.
+2. **Full asset-tree copy per run.** Staging still copies the complete data/uploads/assets/voices/covers tree. Replacing it with a delta/overlay transaction is a separate storage-layout change and needs dedicated migration, rollback, and concurrent-reader tests; it is not silently claimed solved here.
+
+The PR remains draft until the exact final head has all required CI workflows completed successfully and Muse independently verifies that same SHA.
