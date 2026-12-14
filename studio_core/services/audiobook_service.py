@@ -12,6 +12,7 @@ from uuid import uuid4
 from studio_core.core.config import APP_CONFIG, resolve_storage_path
 from studio_core.core.storage import read_json
 from studio_core.services.local_audio_engine_manager_service import ensure_audio_provider_running, get_audio_engine_auth_token
+from studio_core.services.local_engine_security import validate_loopback_api_url
 from studio_core.services.voice_library_service import get_voice_sample
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
@@ -49,7 +50,8 @@ def _resolve_default_provider(requested_provider: str = "") -> str:
 def _provider_api_url(provider: str) -> str:
     status = _load_local_audio_status()
     providers = _safe_dict(status.get("providers", {}))
-    return _safe_text(_safe_dict(providers.get(provider, {})).get("api_url", ""))
+    raw = _safe_text(_safe_dict(providers.get(provider, {})).get("api_url", ""))
+    return validate_loopback_api_url(raw) if raw else "
 
 
 def _espeak_voice_for_language(language: str) -> str:
