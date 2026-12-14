@@ -207,5 +207,13 @@ class ProductionAtomicityTests(unittest.TestCase):
         )
 
 
+    def test_empty_commerce_bundle_is_rejected_before_website_request(self):
+        with patch.object(bundles, "_load_group", return_value={"id": "empty-bundle", "items": []}), \\
+             patch.object(bundles, "_request_json") as website_request:
+            with self.assertRaisesRegex(ValueError, "commerce_group_items_required"):
+                bundles.publish_commerce_group_to_website("empty-bundle")
+            website_request.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
