@@ -10,14 +10,14 @@ from studio_core.services import windows_acl
 
 class WindowsACLTests(unittest.TestCase):
     def test_non_windows_platform_is_explicitly_unverified_noop(self):
-        with patch.object(windows_acl.os, "name", "posix"):
+        with patch.object(windows_acl, "_is_windows", return_value=False):
             self.assertFalse(windows_acl.apply_windows_acl(Path("."), directory=True))
 
     def test_windows_acl_uses_icacls_argument_array_without_shell(self):
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary)
             completed = type("Completed", (), {"returncode": 0})()
-            with patch.object(windows_acl.os, "name", "nt"), patch.object(
+            with patch.object(windows_acl, "_is_windows", return_value=True), patch.object(
                 windows_acl.getpass, "getuser", return_value="Andre"
             ), patch.dict("os.environ", {"USERDOMAIN": "BARIBUDOS"}), patch.object(
                 windows_acl.subprocess, "run", return_value=completed
