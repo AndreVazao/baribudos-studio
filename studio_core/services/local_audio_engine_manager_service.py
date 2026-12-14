@@ -17,6 +17,7 @@ from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
 from studio_core.services.local_engine_auth import bearer_auth_headers, get_engine_token
 from studio_core.services.local_engine_security import require_authenticated_engine_request, resolve_engine_path, spawn_fixed_argv, _assert_no_reparse_components
+from studio_core.services.secure_media_stream import _open_beneath
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
 LOCAL_AUDIO_ENGINE_STATE_FILE = "data/local_audio_engine_state.json"
@@ -152,6 +153,92 @@ def _audio_engine_command(provider: str, status: Dict[str, Any]) -> tuple[list[s
         env["BARIBUDOS_AUDIO_VOICES_ROOT"] = str(resolve_engine_path(root, "voices"))
     argv = [str(python), "-m", "uvicorn", module_name, "--host", "127.0.0.1", "--port", port]
     return argv, engine_root, env
+
+
+def prepare_engine_speaker_wav(source_path: str) -> str:
+    """Copy an approved Studio voice sample into the engine's private voice root."""
+    require_authenticated_engine_request()
+    status = _load_status()
+    paths = _safe_dict(status.get("paths", {}))
+    root_raw = _safe_text(paths.get("root", ""))
+    if not root_raw:
+        raise ValueError("Raiz de instalação de áudio inválida.")
+    source_root = resolve_storage_path("voice_library").expanduser().resolve(strict=True)
+    raw_source = Path(_safe_text(source_path)).expanduser()
+    if not raw_source.is_absolute() or any(part == ".." for part in raw_source.parts):
+        raise ValueError("Voice sample path is invalid.")
+    absolute_source = Path(os.path.abspath(os.fspath(raw_source)))
+    try:
+        relative = absolute_source.relative_to(source_root)
+    except ValueError as exc:
+        raise ValueError("Voice sample is outside the approved Studio voice library.") from exc
+    if not relative.parts:
+        raise ValueError("Voice sample path is invalid.")
+    source_fd, metadata = _open_beneath(source_root, tuple(relative.parts))
+    if metadata.st_size <= 0:
+        os.close(source_fd)
+        raise ValueError("Voice sample is empty.")
+    voices_root = resolve_engine_path(Path(root_raw).expanduser(), "voices")
+    extension = Path(relative.name).suffix.lower()
+    if extension not in {".wav", ".mp3", ".m4a", ".ogg", ".flac"}:
+        extension = ".wav"
+    target = voices_root / f"voice_{uuid4().hex}{extension}"
+    temporary = voices_root / f".{target.name}.tmp"
+    _assert_no_reparse_components(voices_root)
+    try:
+        with os.fdopen(source_fd, "rb") as source, temporary.open("xb") as destination:
+            shutil.copyfileobj(source, destination, length=1024 * 1024)
+        _assert_no_reparse_components(temporary)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return str(resolve_engine_path(Path(root_raw).expanduser(), "voices", target.name))
+
+
+def move_engine_output_to_studio(source_path: str, destination_path: str | Path) -> str:
+    """Move a TTS result from the engine output root into Studio-owned storage."""
+    require_authenticated_engine_request()
+    status = _load_status()
+    paths = _safe_dict(status.get("paths", {}))
+    root_raw = _safe_text(paths.get("root", ""))
+    if not root_raw:
+        raise ValueError("Raiz de instalação de áudio inválida.")
+    engine_root = Path(root_raw).expanduser()
+    output_root = resolve_engine_path(engine_root, "outputs")
+    raw_source = Path(_safe_text(source_path)).expanduser()
+    if not raw_source.is_absolute() or any(part == ".." for part in raw_source.parts):
+        raise ValueError("Engine output path is invalid.")
+    absolute_source = Path(os.path.abspath(os.fspath(raw_source)))
+    try:
+        relative_source = absolute_source.relative_to(output_root)
+    except ValueError as exc:
+        raise ValueError("TTS output is outside the approved engine output root.") from exc
+    source_fd, metadata = _open_beneath(output_root, tuple(relative_source.parts))
+    if metadata.st_size <= 0:
+        os.close(source_fd)
+        raise ValueError("TTS output is empty.")
+    storage_root = APP_CONFIG.storage_root.expanduser().resolve(strict=True)
+    raw_destination = Path(destination_path).expanduser()
+    if not raw_destination.is_absolute() or any(part == ".." for part in raw_destination.parts):
+        os.close(source_fd)
+        raise ValueError("Studio destination path is invalid.")
+    destination = Path(os.path.abspath(os.fspath(raw_destination)))
+    try:
+        destination.relative_to(storage_root)
+    except ValueError as exc:
+        os.close(source_fd)
+        raise ValueError("TTS destination is outside Studio storage.") from exc
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    _assert_no_reparse_components(destination.parent)
+    temporary = destination.with_name(f".{destination.name}.{uuid4().hex}.tmp")
+    try:
+        with os.fdopen(source_fd, "rb") as source, temporary.open("xb") as target:
+            shutil.copyfileobj(source, target, length=1024 * 1024)
+        _assert_no_reparse_components(temporary)
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return str(destination)
 
 
 def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
