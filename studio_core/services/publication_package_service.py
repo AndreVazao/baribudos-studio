@@ -14,7 +14,7 @@ from PIL import Image
 from studio_core.core.config import APP_CONFIG
 from studio_core.services.story_approval_ledger_service import is_story_revision_approved
 from studio_core.services.story_intake_ledger_service import _read_records as _read_intake_records
-from studio_core.services.story_revision_ledger_service import get_story_revision
+from studio_core.services.story_revision_ledger_service import _append_lock, get_story_revision
 
 from studio_core.core.models import now_iso
 from studio_core.services.asset_registry_service import get_assets
@@ -204,6 +204,12 @@ def _validate_artifact(file_path: Any, artifact_kind: str = "file") -> Dict[str,
             required_stream = "audio" if artifact_kind == "audiobook" else "video"
             if duration <= 0 or not any(_safe_dict(stream).get("codec_type") == required_stream for stream in streams):
                 raise ValueError(f"{artifact_kind}_stream_or_duration_invalid")
+            ffmpeg = shutil.which("ffmpeg")
+            if not ffmpeg:
+                raise ValueError("media_decoder_unavailable")
+            decode = subprocess.run([ffmpeg, "-v", "error", "-i", str(resolved), "-map", f"0:{required_stream}:0", "-f", "null", "-"], capture_output=True, text=True, timeout=120, check=False)
+            if decode.returncode != 0:
+                raise ValueError("media_decode_failed")
         elif artifact_kind == "epub":
             with zipfile.ZipFile(resolved, "r") as archive:
                 names = archive.namelist()
@@ -278,7 +284,9 @@ def _story_origin_validation(project: Dict[str, Any]) -> Dict[str, Any]:
     intake_hash = _normalize_str(source.get("intake_ledger_hash"))
     if intake_id and intake_hash:
         try:
-            records = _read_intake_records(Path(APP_CONFIG.storage_root).expanduser().resolve())
+            intake_root = Path(APP_CONFIG.storage_root).expanduser().resolve()
+            with _append_lock(intake_root):
+                records = _read_intake_records(intake_root)
             intake_record = next((item for item in records if item.get("intake_id") == intake_id and item.get("project_id") == _normalize_str(project.get("id")) and item.get("record_hash") == intake_hash and item.get("original_sha256") == _normalize_str(source.get("original_sha256")) and item.get("extracted_text_sha256") == _normalize_str(source.get("extracted_text_sha256")) and item.get("source_asset_id") == _normalize_str(source.get("source_asset_id"))), {})
             if intake_record and (intake_record.get("origin_type") not in {"baribudos_cross_conversation", "baribudos_external_edition"} or _normalize_str(provenance.get("intake_ledger_hash")) != intake_hash):
                 intake_record = {}
