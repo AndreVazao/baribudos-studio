@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import os
 import platform
 from contextlib import contextmanager
@@ -24,7 +25,7 @@ def _storage_root() -> Path:
 class AppConfig:
     app_name: str = "Baribudos Studio"
     app_version: str = "1.0.0"
-    host: str = os.getenv("HOST", "0.0.0.0")
+    host: str = os.getenv("HOST", "127.0.0.1")
     port: int = int(os.getenv("PORT", "8787"))
     environment: str = os.getenv("APP_ENV", "development")
     project_root: Path = field(default_factory=_project_root)
@@ -51,6 +52,17 @@ class AppConfig:
             "python_version": platform.python_version(),
             "machine": platform.machine(),
         }
+
+
+def is_loopback_bind_host(host: str) -> bool:
+    """Return true only for a loopback address or the localhost name."""
+    value = str(host or "").strip().strip("[]").lower()
+    if value == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(value).is_loopback
+    except ValueError:
+        return False
 
 
 APP_CONFIG = AppConfig()
@@ -93,9 +105,19 @@ def resolve_storage_path(*parts: str) -> Path:
         # is also evaluated as path traversal on POSIX CI.
         clean = raw_part.replace("\\\\", "/").replace("\\", "/").strip("/")
         if clean:
-            clean_parts.append(clean)
+            components = clean.split("/")
+            if any(component in {"", ".", ".."} for component in components):
+                raise ValueError("storage_path_outside_root")
+            clean_parts.extend(components)
 
-    candidate = root.joinpath(*clean_parts).resolve()
+    lexical_candidate = root.joinpath(*clean_parts)
+    cursor = root
+    for component in clean_parts:
+        cursor = cursor / component
+        if cursor.is_symlink():
+            raise ValueError("storage_path_symlink_not_allowed")
+
+    candidate = lexical_candidate.resolve()
     try:
         candidate.relative_to(root)
     except ValueError as exc:

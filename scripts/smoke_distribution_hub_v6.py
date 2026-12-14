@@ -14,7 +14,7 @@ def main() -> int:
     from studio_core.api.main import app
     from studio_core.core.storage import read_json, write_json
     from studio_core.services.bootstrap_service import bootstrap_system
-    from studio_core.services.auth_principal import AuthenticatedPrincipal, get_current_principal
+    from studio_core.services.auth_principal import AuthenticatedPrincipal, get_current_principal, require_api_auth
 
     bootstrap_system()
 
@@ -125,11 +125,15 @@ def main() -> int:
     write_json("data/projects.json", [project_payload])
     # Smoke tests run with an explicit server-side principal; never emulate identity
     # through caller-controlled user_name/user_role query parameters.
-    app.dependency_overrides[get_current_principal] = lambda: AuthenticatedPrincipal(
+    smoke_principal = AuthenticatedPrincipal(
         user_id="smoke-owner", name="Smoke Owner", role="owner"
     )
+    # The smoke runs with an explicit server-side principal at both the
+    # application-wide default gate and route-specific role dependencies.
+    app.dependency_overrides[require_api_auth] = lambda: smoke_principal
+    app.dependency_overrides[get_current_principal] = lambda: smoke_principal
 
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://localhost") as client:
         commercial_get = client.get(f"/api/project-commercial/{project_id}")
         assert commercial_get.status_code == 200, commercial_get.text
 

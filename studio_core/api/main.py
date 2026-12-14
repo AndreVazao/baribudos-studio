@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import ipaddress
 import os
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from studio_core.api.routes.age_badges import router as age_badges_router
@@ -85,7 +88,8 @@ from studio_core.api.routes.website_control import router as website_control_rou
 from studio_core.api.routes.website_publisher import router as website_publisher_router
 from studio_core.api.routes.website_visual_set_reconcile import router as website_visual_set_reconcile_router
 from studio_core.api.routes.website_visual_sets import router as website_visual_sets_router
-from studio_core.core.config import APP_CONFIG, resolve_project_path
+from studio_core.core.config import APP_CONFIG, is_loopback_bind_host, resolve_project_path
+from studio_core.services.auth_principal import require_api_auth
 from studio_core.services.ai_runtime_bootstrap import start_all
 from studio_core.services.bootstrap_service import bootstrap_system
 from studio_core.services.persistent_memory_service import initialize_memory_core
@@ -104,10 +108,22 @@ async def lifespan(app: FastAPI):
     yield
 
 
+if not is_loopback_bind_host(APP_CONFIG.host):
+    raise RuntimeError(
+        "Baribudos Studio is local-only: HOST must be localhost or a loopback IP address."
+    )
+
+
 app = FastAPI(
     title=APP_CONFIG.app_name,
     version=APP_CONFIG.app_version,
     lifespan=lifespan,
+    dependencies=[Depends(require_api_auth)],
+    # Interactive API documentation and the complete OpenAPI schema are
+    # disabled by default; they are not anonymous local network surfaces.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 _default_cors_origins = (
@@ -124,8 +140,40 @@ _cors_origins = tuple(
     for origin in os.getenv("BARIBUDOS_CORS_ORIGINS", ",".join(_default_cors_origins)).split(",")
     if origin.strip()
 )
-if "*" in _cors_origins:
-    raise RuntimeError("BARIBUDOS_CORS_ORIGINS não aceita wildcard.")
+def _is_local_cors_origin(origin: str) -> bool:
+    try:
+        parsed = urlsplit(origin)
+        hostname = (parsed.hostname or "").lower().rstrip(".")
+        # An origin is an origin, not a URL path. Credentials and opaque/null
+        # origins are never accepted.
+        if (
+            not parsed.scheme
+            or not parsed.netloc
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            return False
+        if parsed.port is not None and not (1 <= parsed.port <= 65535):
+            return False
+        if hostname == "localhost" or hostname.endswith(".localhost"):
+            return parsed.scheme in {"http", "https", "tauri", "capacitor"}
+        try:
+            return ipaddress.ip_address(hostname).is_loopback and parsed.scheme in {"http", "https"}
+        except ValueError:
+            return False
+    except ValueError:
+        return False
+
+
+_invalid_cors_origins = [origin for origin in _cors_origins if not _is_local_cors_origin(origin)]
+if _invalid_cors_origins:
+    raise RuntimeError(
+        "BARIBUDOS_CORS_ORIGINS aceita apenas origens locais explícitas; "
+        "wildcards e origens remotas são recusados."
+    )
 
 app.add_middleware(
     CORSMiddleware,
@@ -136,6 +184,22 @@ app.add_middleware(
     expose_headers=["Content-Disposition"],
     max_age=600,
 )
+
+
+@app.middleware("http")
+async def enforce_local_only_network_boundary(request, call_next):
+    """Reject remote peers and non-local Host headers, even if a launcher binds wide."""
+    client_host = request.client.host if request.client is not None else ""
+    # Starlette's in-process TestClient uses this sentinel instead of a socket
+    # address. Real ASGI/uvicorn connections always expose the peer IP.
+    client_is_local = client_host == "testclient" or is_loopback_bind_host(client_host)
+    host_is_local = _is_local_cors_origin(f"http://{request.headers.get('host', '')}")
+    if not client_is_local or not host_is_local:
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Baribudos Studio aceita apenas ligações locais."},
+        )
+    return await call_next(request)
 
 public_source = APP_CONFIG.project_root / "public"
 public_dir = resolve_project_path("public")
@@ -148,6 +212,7 @@ if public_dir and public_dir.is_dir() and not public_source.is_symlink():
 
 
 app.include_router(health_router, prefix="/api")
+app.include_router(public_assets_router, prefix="/api")
 app.include_router(diagnostics_router, prefix="/api")
 app.include_router(distribution_hub_v6_router, prefix="/api")
 app.include_router(users_router, prefix="/api")
