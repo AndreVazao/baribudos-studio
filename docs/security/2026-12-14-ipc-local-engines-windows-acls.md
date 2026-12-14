@@ -13,7 +13,7 @@ This draft closes the remaining local-engine boundary work only where the implem
 - Process creation uses a fixed executable and argument vector, `shell=False`, a fixed working directory and no command string interpolation.
 - Engine providers are selected from a closed allowlist. Parameters supplied by clients are never appended to process arguments.
 - Automatic1111 starts with a fresh per-process Basic-auth credential. The credential remains in the Studio process memory and is used by the Studio client for API requests.
-- Coqui and XTTS synthesis endpoints require an ephemeral bearer token. A server script without the new authentication gate is rejected at startup; rerun the authenticated local-audio setup to refresh an old generated server.
+- Coqui and XTTS synthesis endpoints require an ephemeral bearer token. A server script without the new authentication gate is rejected at startup; rerun the authenticated local-audio setup to refresh an old generated server. Tokens remain in Studio process memory: after a Studio restart, stop any previous managed engine through its authenticated manager endpoint, then start it again to issue a fresh token.
 - ComfyUI is deliberately fail-closed and cannot be started or used through the Studio until an authenticated IPC gateway exists. Its upstream local HTTP API does not provide the authentication boundary required by this project.
 
 ## Paths
@@ -46,4 +46,5 @@ This draft closes the remaining local-engine boundary work only where the implem
 1. ComfyUI remains disabled until a separately reviewed authenticated gateway can protect its command and read/write APIs.
 2. NTFS ACL behavior requires a real Windows host verification; code and CI alone do not prove the effective ACL on André's machine.
 3. No real data, real voice credentials, live provider, publication, cloud generation or user-PC operation is authorized by this draft.
-4. Issue #26 must remain open until the independent Muse review, all exact-SHA checks, Windows ACL runtime inspection, and the ComfyUI gateway decision are complete.
+4. Managed engine token recovery across a Studio process restart is not implemented; use authenticated stop then start to rotate the process token. This lifecycle needs an end-to-end restart test.
+5. Issue #26 must remain open until the independent Muse review, all exact-SHA checks, Windows ACL runtime inspection, the engine restart lifecycle test, and the ComfyUI gateway decision are complete.
