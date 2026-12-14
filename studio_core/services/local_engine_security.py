@@ -37,7 +37,7 @@ def _assert_no_reparse_components(path: Path) -> None:
 def resolve_engine_path(root: str | Path, *parts: str, must_exist: bool = True) -> Path:
     """Resolve a fixed child path beneath an install root without traversing links."""
     raw_root = Path(root).expanduser()
-    if any(part in {"..", "."} for part in raw_root.parts) or "\\x00" in os.fspath(raw_root):
+    if any(part in {"..", "."} for part in raw_root.parts) or "\x00" in os.fspath(raw_root):
         raise LocalEngineSecurityError("Engine installation root contains traversal components.")
     if not raw_root.is_absolute():
         raise LocalEngineSecurityError("Engine installation root must be absolute.")
