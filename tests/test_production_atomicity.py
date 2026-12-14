@@ -127,11 +127,11 @@ class ProductionAtomicityTests(unittest.TestCase):
 
 
     def _assert_bundle_rejected(self, group, projects, expected_error):
-        with patch.object(bundles, "_load_group", return_value=group), \\
-             patch.object(bundles, "read_json", return_value=projects), \\
+        with patch.object(bundles, "_load_group", return_value=group), \
+             patch.object(bundles, "read_json", return_value=projects), \
              patch.object(bundles, "build_publication_package", side_effect=lambda project: {
                  "ready_for_publish": project.get("id") == "ready-project"
-             }), \\
+             }), \
              patch.object(bundles, "_request_json") as website_request:
             with self.assertRaisesRegex(ValueError, expected_error):
                 bundles.publish_commerce_group_to_website("bundle-1")
@@ -188,14 +188,14 @@ class ProductionAtomicityTests(unittest.TestCase):
             "name": "Baribudos",
             "main_characters": [],
         }
-        with patch.object(packages, "load_saga_runtime", return_value=runtime), \\
-             patch.object(packages, "_resolve_typography", return_value={}), \\
-             patch.object(packages, "_resolve_audio_credits", return_value={}), \\
-             patch.object(packages, "_check_required_fields", return_value=[]), \\
-             patch.object(packages, "_check_recommended_fields", return_value=[]), \\
-             patch.object(packages, "_story_origin_validation", return_value={"ok": True, "error": ""}), \\
-             patch.object(packages, "_build_public_assets", return_value={}), \\
-             patch.object(packages, "resolve_brand_assets", return_value={}), \\
+        with patch.object(packages, "load_saga_runtime", return_value=runtime), \
+             patch.object(packages, "_resolve_typography", return_value={}), \
+             patch.object(packages, "_resolve_audio_credits", return_value={}), \
+             patch.object(packages, "_check_required_fields", return_value=[]), \
+             patch.object(packages, "_check_recommended_fields", return_value=[]), \
+             patch.object(packages, "_story_origin_validation", return_value={"ok": True, "error": ""}), \
+             patch.object(packages, "_build_public_assets", return_value={}), \
+             patch.object(packages, "resolve_brand_assets", return_value={}), \
              patch.object(packages, "_validate_artifact", return_value={"ok": True, "sha256": "valid"}):
             package = packages.build_publication_package(project)
 
