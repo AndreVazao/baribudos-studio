@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from studio_core.services import local_engine_security
+from studio_core.services.auth_principal import current_request_authorization
 from studio_core.services.local_engine_manager_service import _engine_command, start_provider
 from studio_core.services.local_audio_engine_manager_service import prepare_engine_speaker_wav, move_engine_output_to_studio
 from studio_core.services import ai_runtime_bootstrap
@@ -40,7 +41,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
                 local_engine_security.resolve_engine_path(root, "comfyui", must_exist=True)
 
     def test_untrusted_provider_metacharacters_never_reach_process_creation(self):
-        with patch.object(local_engine_security, "current_request_principal", return_value=Mock(user_id="owner-1", role="owner")):
+        with patch.object(local_engine_security, "current_request_principal", return_value=Mock(user_id="owner-1", role="owner")), patch.object(local_engine_security, "current_request_authorization", return_value=("local-engine-manager", "administration", "/api/local-engine-manager/start")):
             with patch("studio_core.services.local_engine_manager_service._load_local_ai_status", return_value={}):
                 with patch("studio_core.services.local_engine_manager_service.subprocess.Popen") as popen:
                     with self.assertRaises(ValueError):
@@ -102,6 +103,20 @@ class LocalEngineSecurityTests(unittest.TestCase):
 
     def test_viewer_principal_cannot_control_local_engines(self):
         with patch.object(local_engine_security, "current_request_principal", return_value=Mock(user_id="viewer-1", role="viewer")):
+            with self.assertRaises(local_engine_security.LocalEngineSecurityError):
+                local_engine_security.require_authenticated_engine_request()
+
+    def test_engine_control_requires_operation_matrix_context(self):
+        with patch.object(local_engine_security, "current_request_principal", return_value=Mock(user_id="owner-1", role="owner")), patch.object(
+            local_engine_security, "current_request_authorization", return_value=None
+        ):
+            with self.assertRaises(local_engine_security.LocalEngineSecurityError):
+                local_engine_security.require_authenticated_engine_request()
+
+    def test_read_operation_cannot_control_local_engines(self):
+        with patch.object(local_engine_security, "current_request_principal", return_value=Mock(user_id="owner-1", role="owner")), patch.object(
+            local_engine_security, "current_request_authorization", return_value=("projects", "read", "/api/projects")
+        ):
             with self.assertRaises(local_engine_security.LocalEngineSecurityError):
                 local_engine_security.require_authenticated_engine_request()
 
