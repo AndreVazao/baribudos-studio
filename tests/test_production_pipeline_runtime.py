@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from studio_core.services import production_pipeline_service as pipeline
+from studio_core.core.config import APP_CONFIG
 
 
 class ProductionPipelineRuntimeTests(unittest.TestCase):
@@ -31,14 +34,19 @@ class ProductionPipelineRuntimeTests(unittest.TestCase):
         }
         updated_project = {**project, "production": {"state": "completed"}}
 
-        with patch.object(pipeline, "_get_project", return_value=project), patch.object(
-            pipeline, "load_ip_runtime", return_value=runtime
-        ) as load_runtime, patch.object(
-            pipeline, "run_project_factory_engine", return_value=factory_result
-        ) as run_factory, patch.object(
-            pipeline, "_update_project_outputs", return_value=updated_project
-        ), patch.object(pipeline, "append_json_item"):
-            result = pipeline.run_production_pipeline("project-runtime-test", {"mode": "auto"})
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(APP_CONFIG, "storage_root", Path(temp_dir)), patch.object(
+                pipeline, "_get_project", return_value=project
+            ), patch.object(
+                pipeline, "load_ip_runtime", return_value=runtime
+            ) as load_runtime, patch.object(
+                pipeline, "run_project_factory_engine", return_value=factory_result
+            ) as run_factory, patch.object(
+                pipeline, "_build_project_outputs_snapshot", return_value=updated_project
+            ), patch.object(
+                pipeline, "update_json_item", return_value=updated_project
+            ), patch.object(pipeline, "append_json_item"):
+                result = pipeline.run_production_pipeline("project-runtime-test", {"mode": "auto"})
 
         load_runtime.assert_called_once_with("baribudos")
         run_factory.assert_called_once()
