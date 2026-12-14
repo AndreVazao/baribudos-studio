@@ -133,7 +133,6 @@ class LocalEngineSecurityTests(unittest.TestCase):
 
 
     def test_authenticated_a1111_start_uses_fixed_argv_and_no_shell(self):
-        import shutil
         from types import SimpleNamespace
         from studio_core.services import local_engine_manager_service as manager
 
@@ -141,11 +140,12 @@ class LocalEngineSecurityTests(unittest.TestCase):
         venv_bin = engine_root / "venv" / "bin"
         venv_bin.mkdir(parents=True)
         executable = venv_bin / "python"
-        shutil.copy2(os.sys.executable, executable)
+        executable.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
         executable.chmod(0o700)
         (engine_root / "launch.py").write_text("pass", encoding="utf-8")
         status = {"paths": {"automatic1111_root": str(engine_root)}}
-        with patch.object(manager, "_is_windows", return_value=False), patch.object(
+        self.addCleanup(manager._ENGINE_TOKENS.clear)
+        with patch.object(manager, "_save_engine_state"), patch.object(manager, "_is_windows", return_value=False), patch.object(
             manager, "_load_local_ai_status", return_value=status
         ), patch.object(
             manager, "is_provider_running", side_effect=[{"running": False}, {"running": True}]
