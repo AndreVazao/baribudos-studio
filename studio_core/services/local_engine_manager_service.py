@@ -4,7 +4,6 @@ import base64
 import os
 import platform
 import secrets
-import subprocess
 import signal
 import time
 import urllib.error
@@ -142,7 +141,11 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
     argv = [str(python_path), str(entry_path), "--api", "--listen", "127.0.0.1", "--port", "7860", "--api-auth", f"baribudos:{token}"]
     env = {}
     _ENGINE_TOKENS[provider] = token
-    process = spawn_fixed_process(argv, cwd=Path(provider_root).resolve(), env_overrides=env)
+    try:
+        process = spawn_fixed_process(argv, cwd=Path(provider_root).resolve(), env_overrides=env)
+    except Exception:
+        _ENGINE_TOKENS.pop(provider, None)
+        raise
 
     started = time.time()
     while time.time() - started < timeout_seconds:
@@ -166,11 +169,12 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
                 "pid": process.pid,
             }
 
+    _ENGINE_TOKENS.pop(provider, None)
     state = _load_engine_state()
     state[provider] = {
         "started_at": now_iso(),
         "pid": process.pid,
-        "script_path": str(script_path),
+        "script_path": str(entry_path),
         "running": False,
         "timeout": True,
     }
