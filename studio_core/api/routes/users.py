@@ -217,14 +217,14 @@ def login(payload: LoginPayload) -> dict:
         # Legacy plaintext credentials are retained temporarily for migration,
         # but still pay the dummy PBKDF2 cost. Unknown and inactive accounts
         # execute this exact same path, avoiding a username timing oracle.
-        dummy_valid = verify_pin(pin, _DUMMY_PIN_HASH)
+        verify_pin(pin, _DUMMY_PIN_HASH)
         legacy_valid = bool(
             isinstance(user, dict)
             and isinstance(stored, str)
             and stored
             and hmac.compare_digest(pin.encode("utf-8"), stored.encode("utf-8"))
         )
-        pin_valid = legacy_valid and dummy_valid
+        pin_valid = legacy_valid
     if not pin_valid:
         try:
             lock_seconds = manager.record_login_failure(name)
