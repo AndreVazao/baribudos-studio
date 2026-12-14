@@ -38,6 +38,10 @@ class FineGrainedAuthorizationTests(unittest.TestCase):
         def settings():
             return {"ok": True}
 
+        @self.app.get("/api/saga-loader", tags=["saga-loader"])
+        def saga_loader_list():
+            return {"sagas": []}
+
         @self.app.get("/api/unknown", tags=["unclassified"])
         def unknown():
             return {"ok": True}
@@ -96,6 +100,7 @@ class FineGrainedAuthorizationTests(unittest.TestCase):
 
     def test_editor_cannot_access_global_owner_only_surfaces(self):
         self.assertEqual(self.client.get("/api/settings").status_code, 403)
+        self.assertEqual(self.client.get("/api/saga-loader").status_code, 403)
 
     def test_unknown_operation_fails_closed(self):
         self.assertEqual(self.client.get("/api/unknown").status_code, 403)

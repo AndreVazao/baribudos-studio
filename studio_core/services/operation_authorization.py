@@ -18,7 +18,7 @@ from studio_core.services.project_route_auth import assert_project_access
 OWNER_ONLY_TAGS = frozenset({
     "commerce-groups", "sponsors", "sponsorship-scopes", "website-contract",
     "branding-pack", "marketplace-visuals", "persistent-memory", "storefront",
-    "website-bundles", "website-visual-sets",
+    "website-bundles", "website-visual-sets", "saga-visual-sets", "sagas",
     "db-control", "deploy-control", "diagnostics", "local-ai",
     "local-audio", "local-audio-engine-manager", "local-engine-manager",
     "pairing", "secret-control", "settings", "system-smoke",
@@ -41,7 +41,7 @@ FAMILY_TAGS = frozenset({
     "ip-branding", "ip-canons",
     "ip-characters", "ip-creator", "ip-metadata", "ip-palette",
     "saga-loader",
-    "saga-runtime", "saga-visual-sets", "sagas",
+    "saga-runtime",
 })
 PUBLIC_TAGS = frozenset({"health"})
 
@@ -156,6 +156,8 @@ async def require_operation_authorization(
     role = principal.role.strip().lower()
     if role not in FAMILY_ROLES:
         raise HTTPException(status_code=403, detail="Papel familiar sem permissões para esta operação.")
+    if tag == "saga-loader" and method in PROJECT_READ_METHODS and path.rstrip("/") == "/api/saga-loader" and role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="A listagem global de sagas é reservada ao proprietário.")
 
     if operation_class == "publication" and tag in OWNER_ACTION_TAGS and role not in {"owner", "admin"}:
         raise HTTPException(status_code=403, detail="Publicação externa reservada ao proprietário.")
