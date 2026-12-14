@@ -257,7 +257,7 @@ def _authorized_storage_path(raw: str) -> Path:
     return parent / candidate.name
 
 
-MODELS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ".")).expanduser().resolve()
+MODELS_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ""))
 OUTPUTS_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ""))
 OUTPUTS_ROOT.mkdir(parents=True, exist_ok=True)
 
@@ -376,9 +376,9 @@ def _authorized_storage_path(raw: str) -> Path:
     return parent / candidate.name
 
 
-MODELS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ".")).expanduser().resolve()
+MODELS_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ""))
 OUTPUTS_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ""))
-VOICES_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_VOICES_ROOT", ".")).expanduser().resolve()
+VOICES_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_VOICES_ROOT", ""))
 OUTPUTS_ROOT.mkdir(parents=True, exist_ok=True)
 VOICES_ROOT.mkdir(parents=True, exist_ok=True)
 
