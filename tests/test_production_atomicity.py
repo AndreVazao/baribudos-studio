@@ -76,6 +76,19 @@ class ProductionAtomicityTests(unittest.TestCase):
                     )
             self.assertFalse((Path(temp_dir) / "exports" / "p1" / "audiobooks").exists())
 
+    def test_missing_espeak_dependency_has_clear_error_before_creating_output_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(audiobook.APP_CONFIG, "environment", "development"), \
+                 patch.object(audiobook, "_resolve_default_provider", return_value="system_tts"), \
+                 patch.object(audiobook, "_espeak_command", return_value=""), \
+                 patch.object(audiobook, "resolve_storage_path", side_effect=lambda *parts: Path(temp_dir).joinpath(*parts)):
+                with self.assertRaisesRegex(RuntimeError, "tts_runtime_dependency_missing.*espeak-ng"):
+                    audiobook.build_audiobook(
+                        {"pt-PT": {"pages": [{"pageNumber": 1, "text": "Texto."}]}},
+                        {"project_id": "p1", "project_title": "Teste"},
+                    )
+            self.assertFalse((Path(temp_dir) / "exports" / "p1" / "audiobooks").exists())
+
     def test_bundle_rejects_referenced_project_without_current_readiness(self) -> None:
         group = {
             "id": "bundle-1",
