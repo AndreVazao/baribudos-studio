@@ -291,6 +291,10 @@ def _story_origin_validation(project: Dict[str, Any]) -> Dict[str, Any]:
             intake_record = next((item for item in records if item.get("intake_id") == intake_id and item.get("project_id") == _normalize_str(project.get("id")) and item.get("record_hash") == intake_hash and item.get("original_sha256") == _normalize_str(source.get("original_sha256")) and item.get("extracted_text_sha256") == _normalize_str(source.get("extracted_text_sha256")) and item.get("source_asset_id") == _normalize_str(source.get("source_asset_id"))), {})
             if intake_record and (intake_record.get("origin_type") not in {"baribudos_cross_conversation", "baribudos_external_edition"} or _normalize_str(provenance.get("intake_ledger_hash")) != intake_hash):
                 intake_record = {}
+            if intake_record:
+                original_validation = _validate_artifact(intake_record.get("storage_path"), "file")
+                if not original_validation.get("ok") or original_validation.get("sha256") != intake_record.get("original_sha256"):
+                    intake_record = {}
         except Exception:
             intake_record = {}
 
