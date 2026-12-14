@@ -276,6 +276,8 @@ def ensure_provider_running(provider: str) -> Dict[str, Any]:
 def stop_provider(provider: str) -> Dict[str, Any]:
     require_authenticated_engine_request()
     provider = _safe_text(provider)
+    if provider not in {"stable_diffusion", "automatic1111"}:
+        raise ValueError("Provider inválido para paragem local.")
     state = _load_engine_state()
     provider_state = _safe_dict(state.get(provider, {}))
     try:
