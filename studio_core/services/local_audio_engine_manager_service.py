@@ -7,6 +7,7 @@ import subprocess
 import time
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any, Dict
 
 from studio_core.core.models import now_iso
@@ -55,9 +56,24 @@ def _check_http(url: str) -> bool:
 
 
 def _provider_health_url(provider: str, status: Dict[str, Any]) -> str:
+    expected_port = {"coqui_tts": 8020, "xtts": 8030}.get(provider)
+    if expected_port is None:
+        return ""
     providers = _safe_dict(status.get("providers", {}))
     entry = _safe_dict(providers.get(provider, {}))
-    return _safe_text(entry.get("api_url"))
+    raw_url = _safe_text(entry.get("api_url"))
+    try:
+        parsed = urlsplit(raw_url)
+        if (
+            parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"}
+            or parsed.port != expected_port or parsed.username is not None
+            or parsed.password is not None or parsed.path not in {"", "/"}
+            or parsed.query or parsed.fragment
+        ):
+            return ""
+    except ValueError:
+        return ""
+    return raw_url
 
 
 def _provider_health_path(provider: str) -> str:
