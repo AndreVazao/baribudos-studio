@@ -247,6 +247,28 @@ class ProductionAtomicityTests(unittest.TestCase):
             self.assertEqual(verify_story_revision_ledger(live)["record_count"], 1)
 
 
+
+    def test_pipeline_failure_discards_staged_revision_without_live_ledger_entry(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "data").mkdir()
+            (root / "data" / "projects.json").write_text(json.dumps([{
+                "id": "project-ledger-failure", "title": "Falha ledger", "saga_slug": "baribudos",
+                "language": "pt-PT", "outputs": {},
+            }]), encoding="utf-8")
+            story = {"title": "História temporária", "pages": [{"text": "Não deve ficar no ledger live."}]}
+            with patch.object(pipeline.APP_CONFIG, "storage_root", root), \
+                 patch.object(pipeline, "load_ip_runtime", return_value={"slug": "baribudos", "name": "Baribudos"}), \
+                 patch.object(pipeline, "_build_story_variants", return_value={"pt-PT": story}), \
+                 patch.object(pipeline, "_commit_project_exports", side_effect=RuntimeError("simulated_export_commit_failure")):
+                with self.assertRaisesRegex(RuntimeError, "simulated_export_commit_failure"):
+                    pipeline.run_production_pipeline("project-ledger-failure", {"mode": "manual"})
+
+            self.assertEqual(verify_story_revision_ledger(root)["record_count"], 0)
+            projects = json.loads((root / "data" / "projects.json").read_text(encoding="utf-8"))
+            self.assertEqual(projects[0]["production"]["state"], "failed")
+
+
     def test_pipeline_revision_is_staged_and_not_visible_until_commit(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
