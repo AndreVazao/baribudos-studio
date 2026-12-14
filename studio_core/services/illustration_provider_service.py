@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw
 from studio_core.core.config import resolve_storage_path
 from studio_core.core.storage import read_json
 from studio_core.services.local_engine_manager_service import get_engine_auth_token
+from studio_core.services.local_engine_security import validate_loopback_api_url
 
 DEFAULT_PROVIDER = os.getenv("BARIBUDOS_ILLUSTRATION_PROVIDER", "stable_diffusion").strip() or "stable_diffusion"
 DEFAULT_COMFYUI_URL = os.getenv("BARIBUDOS_COMFYUI_URL", "http://127.0.0.1:8188").strip()
@@ -74,7 +75,7 @@ def _provider_url_from_status(provider: str) -> str:
     providers = _safe_dict(status.get("providers", {}))
 
     if provider == "automatic1111":
-        return _safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url")) or DEFAULT_A1111_URL
+        return validate_loopback_api_url(_safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url")) or DEFAULT_A1111_URL)
 
     if provider == "stable_diffusion":
         return _safe_text(_safe_dict(providers.get("comfyui", {})).get("api_url")) or DEFAULT_COMFYUI_URL
