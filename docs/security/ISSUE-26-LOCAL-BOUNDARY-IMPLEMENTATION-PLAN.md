@@ -27,11 +27,11 @@ The old PRs #100–#106 are not a safe integration stack. None is to be merged a
 - Storage path resolution rejects paths that resolve outside the configured root; media serving independently rejects traversal and symlink/reparse traversal.
 - CORS already rejects wildcard, uses explicit origins, and disables credentialed cookies. The remaining gap was that arbitrary remote origins could still be configured.
 - Server-side opaque sessions, active-account checks and role dependencies already exist, but no application-wide API dependency enforced authentication on routes lacking local dependencies.
-- The configured bind host default was `0.0.0.0`, which contradicted the local-only product boundary.
+- The configured bind host and both supported Python launchers previously defaulted to `0.0.0.0`, which contradicted the local-only product boundary.
 
 ## This slice
 
-1. Bind the Studio only to localhost/loopback; reject a non-loopback `HOST` at application import/configuration time.
+1. Bind the Studio only to localhost/loopback; reject non-loopback `HOST`/ `BARIBUDOS_HOST` in the application and both supported Python launchers.
 2. Restrict every configured CORS origin to an explicit local origin: localhost, a `.localhost` name, or a loopback IP. Continue to reject wildcard and credentials.
 3. Add application-wide deny-by-default authentication for API routes.
 4. Keep only named anonymous exceptions:
@@ -64,7 +64,7 @@ This slice establishes the local network boundary and authentication as the defa
 - Audit remaining client-supplied identity/role inputs and remove trust in them.
 - Audit non-API surfaces such as documentation/OpenAPI, static public content, local engine/control processes and desktop IPC.
 - Native Windows storage write-path/reparse protections and filesystem permission/ACL review, beyond the media-read handle implementation already present.
-- Verify that every supported launcher uses `APP_CONFIG.host` and cannot override the loopback bind.
+- Audit any future launcher or external process supervisor before allowing it to start the backend; the two checked-in Python launchers now enforce loopback.
 - Run the full Muse independent security review and threat-model pass.
 
 ## Proposed next slice

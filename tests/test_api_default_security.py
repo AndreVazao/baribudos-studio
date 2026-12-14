@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import Depends, FastAPI
@@ -139,6 +140,15 @@ class ApiDefaultSecurityTests(unittest.TestCase):
         ):
             with self.subTest(origin=origin):
                 self.assertFalse(_is_local_cors_origin(origin))
+
+    def test_supported_backend_launchers_enforce_loopback_bind(self) -> None:
+        project_root = Path(__file__).resolve().parents[1]
+        deploy_launcher = (project_root / "deploy" / "start-backend.py").read_text(encoding="utf-8")
+        script_launcher = (project_root / "scripts" / "run_backend.py").read_text(encoding="utf-8")
+        for source in (deploy_launcher, script_launcher):
+            self.assertIn('is_loopback_bind_host(host)', source)
+            self.assertIn('"127.0.0.1"', source)
+            self.assertNotIn('"0.0.0.0"', source)
 
     def test_server_bind_host_is_loopback_only(self) -> None:
         self.assertTrue(is_loopback_bind_host("127.0.0.1"))
