@@ -17,6 +17,8 @@ from studio_core.services.project_route_auth import assert_project_access
 # families describe the capability boundary, not a corporate organization.
 OWNER_ONLY_TAGS = frozenset({
     "commerce-groups", "sponsors", "sponsorship-scopes", "website-contract",
+    "branding-pack", "marketplace-visuals", "persistent-memory", "storefront",
+    "website-bundles", "website-visual-sets",
     "db-control", "deploy-control", "diagnostics", "local-ai",
     "local-audio", "local-audio-engine-manager", "local-engine-manager",
     "pairing", "secret-control", "settings", "system-smoke",
@@ -26,7 +28,7 @@ OWNER_ONLY_TAGS = frozenset({
 })
 PROJECT_TAGS = frozenset({
     "projects", "v1-readiness", "age-badges", "audio-cast", "audio-cast-preview", "audiobooks",
-    "assets", "covers", "distribution-hub", "ebooks", "editorial-engine",
+    "assets", "project-media", "covers", "distribution-hub", "ebooks", "editorial-engine",
     "editorial-media", "editorial-production", "factory", "final-media",
     "illustration-assets", "illustration-generation", "illustration-pipeline",
     "illustration-provider", "illustrations", "jobs", "product-credits",
@@ -36,7 +38,7 @@ PROJECT_TAGS = frozenset({
     "voice-preview", "voice-profiles", "website-publisher",
 })
 FAMILY_TAGS = frozenset({
-    "branding-pack", "ip-branding", "ip-canons",
+    "ip-branding", "ip-canons",
     "ip-characters", "ip-creator", "ip-metadata", "ip-palette",
     "marketplace-visuals", "persistent-memory", "saga-loader",
     "saga-runtime", "saga-visual-sets", "sagas", "storefront", "website-bundles",

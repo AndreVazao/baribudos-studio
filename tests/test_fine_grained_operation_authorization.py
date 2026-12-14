@@ -90,6 +90,9 @@ class FineGrainedAuthorizationTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/story-source/family-project").status_code, 200)
         self.assertEqual(self.client.get("/api/settings").status_code, 200)
 
+    def test_editor_cannot_access_global_owner_only_surfaces(self):
+        self.assertEqual(self.client.get("/api/settings").status_code, 403)
+
     def test_unknown_operation_fails_closed(self):
         self.assertEqual(self.client.get("/api/unknown").status_code, 403)
 
