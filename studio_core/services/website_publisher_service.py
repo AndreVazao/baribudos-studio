@@ -9,6 +9,7 @@ from urllib import error, request
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.credential_resolver_service import resolve_credential
+from studio_core.services.publication_package_service import build_publication_package
 from studio_core.services.publication_policy_service import evaluate_project_publication_policy
 from studio_core.services.website_control_service import (
     revalidate_website_publication,
@@ -292,7 +293,9 @@ def build_publish_envelope(project_id: str) -> Dict[str, Any]:
     if not bool(policy.get("eligible_for_website_publish", False)):
         raise ValueError(f"project_not_publishable:{','.join(policy.get('reasons', []))}")
 
-    package = _safe_dict(project.get("publication_package"))
+    package = build_publication_package(project)
+    if not bool(package.get("ready_for_publish", False)):
+        raise ValueError("derived_publication_readiness_false")
     frozen_at = _normalize_text(project.get("publication_package_frozen_at"))
     if not package:
         raise ValueError("publication_package_not_frozen")
