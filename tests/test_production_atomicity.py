@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from studio_core.services import audiobook_service as audiobook
+from studio_core.services import production_pipeline_service as pipeline
+from studio_core.services import website_bundle_service as bundles
+
+
+class ProductionAtomicityTests(unittest.TestCase):
+    def test_mid_pipeline_failure_discards_staged_epub_and_registers_partial(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "data").mkdir()
+            (root / "data" / "projects.json").write_text(json.dumps([{
+                "id": "project-atomic",
+                "title": "Atomicidade",
+                "saga_slug": "baribudos",
+                "language": "pt-PT",
+                "outputs": {"epub": {}, "audiobook": {}},
+            }]), encoding="utf-8")
+
+            def fail_after_epub(**_kwargs):
+                staged_epub = pipeline.APP_CONFIG.storage_root / "exports" / "project-atomic" / "ebooks" / "orphan.epub"
+                staged_epub.parent.mkdir(parents=True, exist_ok=True)
+                staged_epub.write_bytes(b"partial-epub")
+                raise RuntimeError("tts_runtime_dependency_missing: espeak-ng")
+
+            with patch.object(pipeline.APP_CONFIG, "storage_root", root), \
+                 patch.object(pipeline, "_get_project", return_value={
+                     "id": "project-atomic", "title": "Atomicidade",
+                     "saga_slug": "baribudos", "language": "pt-PT",
+                     "outputs": {"epub": {}, "audiobook": {}},
+                 }), \
+                 patch.object(pipeline, "load_ip_runtime", return_value={"slug": "baribudos", "name": "Baribudos"}), \
+                 patch.object(pipeline, "run_project_factory_engine", side_effect=fail_after_epub):
+                with self.assertRaisesRegex(RuntimeError, "tts_runtime_dependency_missing"):
+                    pipeline.run_production_pipeline("project-atomic", {"mode": "auto"})
+
+            self.assertFalse((root / "exports" / "project-atomic").exists())
+            projects = json.loads((root / "data" / "projects.json").read_text(encoding="utf-8"))
+            self.assertEqual(projects[0]["outputs"], {"epub": {}, "audiobook": {}})
+            self.assertEqual(projects[0]["production"]["state"], "failed")
+            self.assertEqual(projects[0]["production"]["partial_artifacts"][0]["relative_path"], "project-atomic/ebooks/orphan.epub")
+            self.assertEqual(projects[0]["production"]["partial_artifacts"][0]["disposition"], "discarded_after_failure")
+            runs = json.loads((root / "data" / "production_runs.json").read_text(encoding="utf-8"))
+            self.assertEqual(runs[0]["state"], "failed")
+            self.assertTrue(runs[0]["staging_cleanup_ok"])
+
+    def test_staged_project_exports_are_committed_only_after_pipeline_returns(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            staging = root / "temp" / "stage"
+            (staging / "exports" / "p1" / "ebooks").mkdir(parents=True)
+            (staging / "exports" / "p1" / "ebooks" / "book.epub").write_bytes(b"valid-placeholder-for-transaction-test")
+            with patch.object(pipeline.APP_CONFIG, "storage_root", root):
+                committed = pipeline._commit_project_exports(staging, "p1", "run-1")
+                self.assertTrue((root / "exports" / "p1" / "ebooks" / "book.epub").is_file())
+                self.assertEqual(len(committed), 1)
+
+    def test_system_tts_is_development_only_and_missing_engine_fails_before_output_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(audiobook.APP_CONFIG, "environment", "production"), \
+                 patch.object(audiobook, "_resolve_default_provider", return_value="system_tts"), \
+                 patch.object(audiobook, "_espeak_command", return_value=""), \
+                 patch.object(audiobook, "resolve_storage_path", side_effect=lambda *parts: Path(temp_dir).joinpath(*parts)):
+                with self.assertRaisesRegex(RuntimeError, "system_tts_development_fallback_only"):
+                    audiobook.build_audiobook(
+                        {"pt-PT": {"pages": [{"pageNumber": 1, "text": "Texto."}]}},
+                        {"project_id": "p1", "project_title": "Teste"},
+                    )
+            self.assertFalse((Path(temp_dir) / "exports" / "p1" / "audiobooks").exists())
+
+    def test_bundle_rejects_referenced_project_without_current_readiness(self) -> None:
+        group = {
+            "id": "bundle-1",
+            "items": [{"product_id": "project-not-ready", "type": "ebook"}],
+        }
+        project = {"id": "project-not-ready", "language": "pt-PT", "ready_for_publish": True}
+        with patch.object(bundles, "_load_group", return_value=group), \
+             patch.object(bundles, "read_json", return_value=[project]), \
+             patch.object(bundles, "build_publication_package", return_value={"ready_for_publish": False}), \
+             patch.object(bundles, "_request_json") as website_request:
+            with self.assertRaisesRegex(ValueError, "bundle_project_not_publishable"):
+                bundles.publish_commerce_group_to_website("bundle-1")
+            website_request.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
