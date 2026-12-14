@@ -73,9 +73,14 @@ class LocalEngineSecurityTests(unittest.TestCase):
             (engine / "main.py").write_text("", encoding="utf-8")
             (root / "outputs").mkdir()
             status = {"paths": {"root": str(root)}}
-            with patch("studio_core.services.local_engine_manager_service._is_windows", return_value=False):
-                argv, cwd, _ = _engine_command("stable_diffusion", status)
-            self.assertEqual(argv[1:], [str(engine / "main.py"), "--listen", "127.0.0.1", "--port", "8188"])
+            with patch("studio_core.services.local_engine_manager_service._is_windows", return_value=False), patch(
+                "studio_core.services.local_engine_manager_service.get_engine_token", return_value="token-for-test"
+            ):
+                argv, cwd, environment = _engine_command("stable_diffusion", status)
+            self.assertEqual(Path(argv[1]).name, "baribudos_comfy_launcher.py")
+            self.assertEqual(argv[2:], ["--listen", "127.0.0.1", "--port", "8188"])
+            self.assertEqual(environment["BARIBUDOS_COMFYUI_TOKEN"], "token-for-test")
+            self.assertIn("baribudos_auth_middleware", Path(argv[1]).read_text(encoding="utf-8"))
             self.assertEqual(cwd, engine)
             self.assertFalse(any(";" in argument or "&" in argument for argument in argv))
 
