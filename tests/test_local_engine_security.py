@@ -102,7 +102,8 @@ class LocalEngineSecurityTests(unittest.TestCase):
     def test_audio_server_requires_ephemeral_bearer_token(self):
         token = "test-engine-token"
         (self.storage / "exports").mkdir()
-        with patch.dict(os.environ, {"BARIBUDOS_STORAGE_ROOT": str(self.storage), "BARIBUDOS_AUDIO_OUTPUTS_ROOT": str(self.storage / "exports"), "BARIBUDOS_ENGINE_TOKEN": token}):
+        (self.storage / "models").mkdir()
+        with patch.dict(os.environ, {"BARIBUDOS_STORAGE_ROOT": str(self.storage), "BARIBUDOS_AUDIO_MODELS_ROOT": str(self.storage / "models"), "BARIBUDOS_AUDIO_OUTPUTS_ROOT": str(self.storage / "exports"), "BARIBUDOS_ENGINE_TOKEN": token}):
             namespace = {}
             exec(compile(local_audio_installer_service._coqui_server_py(), "<coqui-server>", "exec"), namespace)
             with self.assertRaises(HTTPException) as raised:
@@ -117,7 +118,8 @@ class LocalEngineSecurityTests(unittest.TestCase):
         outside = self.root / "outside"
         outside.mkdir()
         (self.storage / "exports").mkdir()
-        with patch.dict(os.environ, {"BARIBUDOS_STORAGE_ROOT": str(self.storage), "BARIBUDOS_AUDIO_OUTPUTS_ROOT": str(self.storage / "exports"), "BARIBUDOS_ENGINE_TOKEN": "secret"}):
+        (self.storage / "models").mkdir()
+        with patch.dict(os.environ, {"BARIBUDOS_STORAGE_ROOT": str(self.storage), "BARIBUDOS_AUDIO_MODELS_ROOT": str(self.storage / "models"), "BARIBUDOS_AUDIO_OUTPUTS_ROOT": str(self.storage / "exports"), "BARIBUDOS_ENGINE_TOKEN": "secret"}):
             namespace = {}
             exec(compile(local_audio_installer_service._coqui_server_py(), "<coqui-server>", "exec"), namespace)
         with self.assertRaises(HTTPException):
