@@ -324,12 +324,26 @@ class VerifiedArtifactTests(unittest.TestCase):
         self.assertFalse(presence["epub"])
         self.assertTrue(presence["artifact_validation"]["epub"]["en"]["ok"])
 
-    def test_story_origin_markers_erased_cannot_bypass_missing_approval(self) -> None:
-        project = self._publishable_project(self.root / "unused-cover.png", self.root / "unused.epub", ready_flag=True)
-        project["story"] = {"raw_text": "Template with its origin fields erased."}
+    def test_story_origin_markers_erased_cannot_bypass_missing_positive_provenance(self) -> None:
+        project_id = "project-erased-origin"
+        story = {"raw_text": "Template with its origin fields erased."}
+        revision = append_story_revision(
+            self.root, story=story, project_id=project_id, saga_id="baribudos",
+            story_id=project_id + ":pt-PT", language="pt-PT", prompt_version="legacy-v1",
+            provider="none", model="none", actor_id="test:editor",
+        )
+        append_story_approval(
+            self.root, revision_id=revision["revision_id"], project_id=project_id,
+            saga_id="baribudos", language="pt-PT", content_sha256=revision["content_sha256"],
+            decision="approve", actor_id="test:editor", actor_role="owner",
+        )
+        project = {
+            "id": project_id, "saga_slug": "baribudos", "language": "pt-PT",
+            "story": story, "story_revisions": {"pt-PT": revision},
+        }
         result = packages._story_origin_validation(project)
-        self.assertFalse(result["ok"])
-        self.assertIn(result["error"], {"story_revision_provenance_missing", "story_revision_ledger_unverified"})
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error"], "positive_story_provenance_missing")
 
 
 if __name__ == "__main__":
