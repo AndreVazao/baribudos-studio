@@ -54,6 +54,18 @@ class SessionManagerTests(unittest.TestCase):
         self.assertIsNone(manager.resolve(two))
         self.assertEqual(manager.resolve(other)["user_id"], "bob")
 
+    def test_existing_session_database_is_migrated_with_credential_version(self):
+        with sqlite3.connect(self.store) as connection:
+            connection.execute("""CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)""")
+            connection.execute(
+                "INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)",
+                (hashlib.sha256(b"legacy-token").hexdigest(), "legacy-user",
+                 "2026-11-25T12:00:00+00:00", "2026-11-25T20:00:00+00:00"),
+            )
+        resolved = SessionManager(self.store).resolve("legacy-token")
+        self.assertEqual(resolved["user_id"], "legacy-user")
+        self.assertEqual(resolved["credential_version"], 0)
+
     def test_invalid_token_and_empty_user(self):
         manager = SessionManager(self.store)
         self.assertIsNone(manager.resolve(""))

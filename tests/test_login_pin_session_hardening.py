@@ -38,7 +38,7 @@ class LoginPinSessionHardeningTests(unittest.TestCase):
 
     def test_strong_pin_policy_accepts_random_pin_and_rejects_obvious_ones(self):
         self.assertEqual(validate_pin("94720518"), "94720518")
-        for weak in ("12345678", "87654321", "00000000", "11111111", "password", "qwerty12", "1234"):
+        for weak in ("12345678", "87654321", "00000000", "11111111", "password", "qwerty12", "1234", "ab123456cd", "abababab", "mypassword123"):
             with self.subTest(weak=weak):
                 with self.assertRaises(ValueError):
                     validate_pin(weak)

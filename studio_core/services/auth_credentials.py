@@ -37,20 +37,24 @@ def validate_pin(pin: str) -> str:
         raise ValueError(f"O PIN não pode exceder {MAX_PIN_LENGTH} caracteres.")
     lowered = value.casefold()
     compact = re.sub(r"[^a-z0-9]", "", lowered)
-    if lowered in _COMMON_PINS or compact in _COMMON_PINS:
+    if lowered in _COMMON_PINS or compact in _COMMON_PINS or any(
+        marker in lowered for marker in ("password", "qwerty", "baribudos", "magnus", "luma", "roko", "mila", "tilo")
+    ):
         raise ValueError("PIN demasiado comum; escolhe uma combinação não previsível.")
     if len(set(lowered)) == 1:
         raise ValueError("PIN repetitivo; escolhe uma combinação mais forte.")
-    if len(lowered) >= 6 and all(
-        ord(lowered[index + 1]) - ord(lowered[index]) == 1
-        for index in range(len(lowered) - 1)
+    for start in range(max(0, len(lowered) - 5)):
+        run = lowered[start:start + 6]
+        if len(run) == 6 and (
+            all(ord(run[index + 1]) - ord(run[index]) == 1 for index in range(5))
+            or all(ord(run[index + 1]) - ord(run[index]) == -1 for index in range(5))
+        ):
+            raise ValueError("PIN sequencial; escolhe uma combinação mais forte.")
+    if any(
+        len(value) % width == 0 and value == value[:width] * (len(value) // width)
+        for width in (1, 2, 3)
     ):
-        raise ValueError("PIN sequencial; escolhe uma combinação mais forte.")
-    if len(lowered) >= 6 and all(
-        ord(lowered[index + 1]) - ord(lowered[index]) == -1
-        for index in range(len(lowered) - 1)
-    ):
-        raise ValueError("PIN sequencial; escolhe uma combinação mais forte.")
+        raise ValueError("PIN repetitivo; escolhe uma combinação mais forte.")
     if len(value) >= 8 and value.isdigit() and len(set(value)) <= 2:
         raise ValueError("PIN numérico demasiado repetitivo.")
     return value
