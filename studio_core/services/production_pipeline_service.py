@@ -735,6 +735,7 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
             "logs": logs,
             "partial_artifacts": partial_artifacts,
             "staging_cleanup_ok": cleanup_ok,
+            "revision_ledger_commit": "failed_or_not_committed",
             "created_at": now_iso(),
         }
         if production_run_recorded:
