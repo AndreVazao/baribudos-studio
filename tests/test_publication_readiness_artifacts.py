@@ -10,6 +10,9 @@ from PIL import Image
 
 from studio_core.core.config import APP_CONFIG
 from studio_core.services import publication_package_service as packages
+from studio_core.services import publication_policy_service as policy
+from studio_core.services import publication_package_freeze_service as freeze
+from studio_core.services import website_publisher_service as website
 from studio_core.services.story_revision_ledger_service import append_story_revision
 from studio_core.services.story_approval_ledger_service import append_story_approval
 from studio_core.services.story_intake_ledger_service import append_story_intake_record
@@ -277,6 +280,56 @@ class VerifiedArtifactTests(unittest.TestCase):
 
         accepted = packages._build_readiness(required, recommended, presence, {"ok": True, "error": ""})
         self.assertTrue(accepted["ready"])
+
+
+    def test_template_flag_tampering_is_rejected_by_website_policy(self) -> None:
+        project = {"id": "p", "ready_for_publish": True, "publication_package": {"ready_for_publish": True}, "publication_package_frozen_at": "old-freeze"}
+        with patch.object(policy, "build_publication_package", return_value={"ready_for_publish": False}), patch.object(policy, "validate_project_website_contract", return_value={"required_ok": True, "status": "green"}):
+            result = policy.evaluate_project_publication_policy(project)
+        self.assertFalse(result["eligible_for_website_publish"])
+        self.assertIn("derived_publication_readiness_false", result["reasons"])
+
+    def test_template_flag_tampering_is_rejected_by_freeze(self) -> None:
+        project = {"id": "p", "ready_for_publish": True, "story": {"generation_engine": "deterministic_template_fallback"}}
+        with patch.object(freeze, "_load_project", return_value=project), patch.object(freeze, "build_publication_package", return_value={"ready_for_publish": False}):
+            with self.assertRaisesRegex(ValueError, "derived_publication_readiness_false"):
+                freeze.freeze_publication_package_operationally("p")
+
+    def test_template_flag_tampering_is_rejected_by_website_envelope(self) -> None:
+        project = {"id": "p", "ready_for_publish": True, "publication_package": {"ready_for_publish": True}, "publication_package_frozen_at": "old-freeze"}
+        allowed_policy = {"eligible_for_website_publish": True, "reasons": []}
+        with patch.object(website, "_load_project", return_value=project), patch.object(website, "evaluate_project_publication_policy", return_value=allowed_policy), patch.object(website, "build_publication_package", return_value={"ready_for_publish": False}):
+            with self.assertRaisesRegex(ValueError, "derived_publication_readiness_false"):
+                website.build_publish_envelope("p")
+
+    def test_fake_audiobook_video_and_boolean_guide_are_not_announced(self) -> None:
+        fake_audio = self.root / "fake.wav"
+        fake_video = self.root / "fake.mp4"
+        fake_audio.write_text("not audio", encoding="utf-8")
+        fake_video.write_text("not video", encoding="utf-8")
+        with patch.object(packages.shutil, "which", return_value="/usr/bin/ffprobe"), patch.object(packages.subprocess, "run", return_value=type("Probe", (), {"returncode": 1, "stdout": "", "stderr": "invalid"})()):
+            presence = packages._extract_output_presence({
+                "audiobook": {"pt-PT": {"file_path": str(fake_audio)}},
+                "video": {"pt-PT": {"file_path": str(fake_video)}},
+                "guide": True,
+            }, "pt-PT")
+        self.assertFalse(presence["audiobook"])
+        self.assertFalse(presence["video"])
+        self.assertFalse(presence["guide"])
+        self.assertNotIn("guide", packages.OPTIONAL_OUTPUT_GROUPS)
+
+    def test_epub_in_secondary_language_does_not_satisfy_primary_language(self) -> None:
+        epub = self._valid_epub(self.root / "book-en.epub")
+        presence = packages._extract_output_presence({"epub": {"en": {"file_path": str(epub)}}}, "pt-PT")
+        self.assertFalse(presence["epub"])
+        self.assertTrue(presence["artifact_validation"]["epub"]["en"]["ok"])
+
+    def test_story_origin_markers_erased_cannot_bypass_missing_approval(self) -> None:
+        project = self._publishable_project(self.root / "unused-cover.png", self.root / "unused.epub", ready_flag=True)
+        project["story"] = {"raw_text": "Template with its origin fields erased."}
+        result = packages._story_origin_validation(project)
+        self.assertFalse(result["ok"])
+        self.assertIn(result["error"], {"story_revision_provenance_missing", "story_revision_ledger_unverified"})
 
 
 if __name__ == "__main__":
