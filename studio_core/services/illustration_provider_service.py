@@ -6,6 +6,7 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any, Dict
 from uuid import uuid4
 
@@ -13,6 +14,7 @@ from PIL import Image, ImageDraw
 
 from studio_core.core.config import resolve_storage_path
 from studio_core.core.storage import read_json
+from studio_core.services.local_engine_auth import basic_auth_headers, bearer_auth_headers
 
 DEFAULT_PROVIDER = os.getenv("BARIBUDOS_ILLUSTRATION_PROVIDER", "stable_diffusion").strip() or "stable_diffusion"
 DEFAULT_COMFYUI_URL = os.getenv("BARIBUDOS_COMFYUI_URL", "http://127.0.0.1:8188").strip()
@@ -34,12 +36,12 @@ def _generated_dir() -> Path:
     return path
 
 
-def _http_json(url: str, payload: Dict[str, Any], timeout: int = 300) -> Dict[str, Any]:
+def _http_json(url: str, payload: Dict[str, Any], timeout: int = 300, headers: Dict[str, str] | None = None) -> Dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **(headers or {})},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as res:
@@ -47,15 +49,15 @@ def _http_json(url: str, payload: Dict[str, Any], timeout: int = 300) -> Dict[st
         return json.loads(raw) if raw else {}
 
 
-def _http_get_json(url: str, timeout: int = 180) -> Dict[str, Any]:
-    req = urllib.request.Request(url, method="GET")
+def _http_get_json(url: str, timeout: int = 180, headers: Dict[str, str] | None = None) -> Dict[str, Any]:
+    req = urllib.request.Request(url, headers=headers or {}, method="GET")
     with urllib.request.urlopen(req, timeout=timeout) as res:
         raw = res.read().decode("utf-8")
         return json.loads(raw) if raw else {}
 
 
-def _download_file(url: str, output_path: Path, timeout: int = 300) -> None:
-    req = urllib.request.Request(url, method="GET")
+def _download_file(url: str, output_path: Path, timeout: int = 300, headers: Dict[str, str] | None = None) -> None:
+    req = urllib.request.Request(url, headers=headers or {}, method="GET")
     with urllib.request.urlopen(req, timeout=timeout) as res:
         output_path.write_bytes(res.read())
 
@@ -75,6 +77,26 @@ def _provider_url_from_status(provider: str) -> str:
         return _safe_text(_safe_dict(providers.get("comfyui", {})).get("api_url")) or DEFAULT_COMFYUI_URL
 
     return ""
+
+
+def _validated_engine_url(raw_url: str, expected_port: int) -> str:
+    value = _safe_text(raw_url)
+    try:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme != "http"
+            or parsed.hostname not in {"127.0.0.1", "localhost"}
+            or parsed.port != expected_port
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError
+    except ValueError:
+        raise RuntimeError("Local engine URL must use the configured loopback endpoint.") from None
+    return value.rstrip("/")
 
 
 def generate_placeholder_image(prompt: str, output_path: Path) -> None:
@@ -221,9 +243,10 @@ def _comfyui_history_image_url(base_url: str, history: Dict[str, Any], prompt_id
 def generate_comfyui(prompt: str, saga_style: Dict[str, Any] | None = None, base_url: str | None = None) -> str:
     final_prompt = _build_final_prompt(prompt, saga_style=saga_style)
     workflow = _comfyui_basic_workflow(final_prompt)
-    comfy_url = _safe_text(base_url) or _provider_url_from_status("stable_diffusion") or DEFAULT_COMFYUI_URL
+    comfy_url = _validated_engine_url(_safe_text(base_url) or _provider_url_from_status("stable_diffusion") or DEFAULT_COMFYUI_URL, 8188)
+    auth_headers = bearer_auth_headers("comfyui")
 
-    response = _http_json(f"{comfy_url}/prompt", {"prompt": workflow})
+    response = _http_json(f"{comfy_url}/prompt", {"prompt": workflow}, headers=auth_headers)
     prompt_id = _safe_text(response.get("prompt_id"))
     if not prompt_id:
         raise RuntimeError("ComfyUI não devolveu prompt_id.")
@@ -231,11 +254,11 @@ def generate_comfyui(prompt: str, saga_style: Dict[str, Any] | None = None, base
     started = time.time()
     while time.time() - started < 600:
         time.sleep(2)
-        history = _http_get_json(f"{comfy_url}/history/{prompt_id}")
+        history = _http_get_json(f"{comfy_url}/history/{prompt_id}", headers=auth_headers)
         image_url = _comfyui_history_image_url(comfy_url, history, prompt_id)
         if image_url:
             output_path = _generated_dir() / f"illustration_{uuid4()}.png"
-            _download_file(image_url, output_path)
+            _download_file(image_url, output_path, headers=auth_headers)
             return str(output_path)
 
     raise RuntimeError("Timeout à espera da geração ComfyUI.")
@@ -243,7 +266,8 @@ def generate_comfyui(prompt: str, saga_style: Dict[str, Any] | None = None, base
 
 def generate_automatic1111(prompt: str, saga_style: Dict[str, Any] | None = None, base_url: str | None = None) -> str:
     final_prompt = _build_final_prompt(prompt, saga_style=saga_style)
-    a1111_url = _safe_text(base_url) or _provider_url_from_status("automatic1111") or DEFAULT_A1111_URL
+    a1111_url = _validated_engine_url(_safe_text(base_url) or _provider_url_from_status("automatic1111") or DEFAULT_A1111_URL, 7860)
+    auth_headers = basic_auth_headers("automatic1111")
 
     payload = {
         "prompt": final_prompt,
@@ -257,7 +281,7 @@ def generate_automatic1111(prompt: str, saga_style: Dict[str, Any] | None = None
         "n_iter": 1,
     }
 
-    response = _http_json(f"{a1111_url}/sdapi/v1/txt2img", payload, timeout=600)
+    response = _http_json(f"{a1111_url}/sdapi/v1/txt2img", payload, timeout=600, headers=auth_headers)
     images = response.get("images", [])
     if not isinstance(images, list) or not images:
         raise RuntimeError("Automatic1111 não devolveu imagens.")
