@@ -202,11 +202,13 @@ python -m uvicorn server_xtts:app --host 127.0.0.1 --port 8030
 def _coqui_server_py() -> str:
     return """from __future__ import annotations
 
+import hmac
 import os
+import stat
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 try:
@@ -215,6 +217,45 @@ except Exception:
     TTS = None
 
 app = FastAPI(title="Baribudos Coqui TTS")
+
+STORAGE_ROOT = Path(os.getenv("BARIBUDOS_STORAGE_ROOT", "")).expanduser().resolve()
+
+
+def _require_engine_auth(authorization: str | None) -> None:
+    expected = os.getenv("BARIBUDOS_ENGINE_TOKEN", "")
+    scheme, _, supplied = str(authorization or "").partition(" ")
+    if not expected or scheme.lower() != "bearer" or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Autenticação do motor necessária.")
+
+
+def _authorized_storage_path(raw: str) -> Path:
+    value = str(raw or "").strip()
+    if not value or not STORAGE_ROOT.is_absolute():
+        raise HTTPException(status_code=400, detail="Caminho de armazenamento inválido.")
+    if any(part == ".." for part in value.replace("\\\\", "/").split("/")):
+        raise HTTPException(status_code=400, detail="Traversal recusado.")
+    candidate = Path(value).expanduser()
+    if not candidate.is_absolute() or candidate.is_symlink():
+        raise HTTPException(status_code=400, detail="Caminho absoluto autorizado obrigatório.")
+    cursor = Path(candidate.anchor)
+    for component in candidate.parent.parts[1:]:
+        cursor = cursor / component
+        if not cursor.exists():
+            raise HTTPException(status_code=400, detail="Diretoria de destino inexistente.")
+        attributes = getattr(cursor.lstat(), "st_file_attributes", 0)
+        if cursor.is_symlink() or attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+            raise HTTPException(status_code=400, detail="Symlink/reparse point recusado.")
+    parent = candidate.parent.resolve(strict=True)
+    try:
+        parent.relative_to(STORAGE_ROOT)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Caminho fora do armazenamento autorizado.") from None
+    if candidate.exists():
+        attributes = getattr(candidate.lstat(), "st_file_attributes", 0)
+        if candidate.is_symlink() or attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+            raise HTTPException(status_code=400, detail="Ficheiro reparse recusado.")
+    return parent / candidate.name
+
 
 MODELS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ".")).expanduser().resolve()
 OUTPUTS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ".")).expanduser().resolve()
@@ -248,12 +289,13 @@ def docs_ping():
 
 
 @app.post("/synthesize")
-def synthesize(payload: SynthesizePayload):
+def synthesize(payload: SynthesizePayload, authorization: str | None = Header(default=None)):
+    _require_engine_auth(authorization)
     text = str(payload.text or "").strip()
     if not text:
         raise HTTPException(status_code=400, detail="Texto vazio.")
 
-    output_path = Path(payload.output_path).expanduser().resolve() if payload.output_path else OUTPUTS_ROOT / f"{uuid4()}.wav"
+    output_path = _authorized_storage_path(payload.output_path) if payload.output_path else _authorized_storage_path(str(OUTPUTS_ROOT / f"{uuid4()}.wav"))
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -286,6 +328,45 @@ except Exception:
     TTS = None
 
 app = FastAPI(title="Baribudos XTTS")
+
+STORAGE_ROOT = Path(os.getenv("BARIBUDOS_STORAGE_ROOT", "")).expanduser().resolve()
+
+
+def _require_engine_auth(authorization: str | None) -> None:
+    expected = os.getenv("BARIBUDOS_ENGINE_TOKEN", "")
+    scheme, _, supplied = str(authorization or "").partition(" ")
+    if not expected or scheme.lower() != "bearer" or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Autenticação do motor necessária.")
+
+
+def _authorized_storage_path(raw: str) -> Path:
+    value = str(raw or "").strip()
+    if not value or not STORAGE_ROOT.is_absolute():
+        raise HTTPException(status_code=400, detail="Caminho de armazenamento inválido.")
+    if any(part == ".." for part in value.replace("\\\\", "/").split("/")):
+        raise HTTPException(status_code=400, detail="Traversal recusado.")
+    candidate = Path(value).expanduser()
+    if not candidate.is_absolute() or candidate.is_symlink():
+        raise HTTPException(status_code=400, detail="Caminho absoluto autorizado obrigatório.")
+    cursor = Path(candidate.anchor)
+    for component in candidate.parent.parts[1:]:
+        cursor = cursor / component
+        if not cursor.exists():
+            raise HTTPException(status_code=400, detail="Diretoria de destino inexistente.")
+        attributes = getattr(cursor.lstat(), "st_file_attributes", 0)
+        if cursor.is_symlink() or attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+            raise HTTPException(status_code=400, detail="Symlink/reparse point recusado.")
+    parent = candidate.parent.resolve(strict=True)
+    try:
+        parent.relative_to(STORAGE_ROOT)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Caminho fora do armazenamento autorizado.") from None
+    if candidate.exists():
+        attributes = getattr(candidate.lstat(), "st_file_attributes", 0)
+        if candidate.is_symlink() or attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+            raise HTTPException(status_code=400, detail="Ficheiro reparse recusado.")
+    return parent / candidate.name
+
 
 MODELS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ".")).expanduser().resolve()
 OUTPUTS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ".")).expanduser().resolve()
@@ -332,8 +413,8 @@ def synthesize(payload: SynthesizePayload):
 
     speaker_wav = str(payload.speaker_wav or "").strip()
     if speaker_wav:
-        speaker_path = Path(speaker_wav).expanduser().resolve()
-        if not speaker_path.exists():
+        speaker_path = _authorized_storage_path(speaker_wav)
+        if not speaker_path.is_file():
             raise HTTPException(status_code=400, detail="speaker_wav nao encontrado.")
     else:
         speaker_path = None
