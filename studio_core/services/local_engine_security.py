@@ -81,7 +81,13 @@ def secure_engine_directory(path: str | os.PathLike[str]) -> None:
     directory = Path(path)
     _assert_no_link_components(directory)
     if os.name != "nt":
-        os.chmod(directory, 0o700)
+        for current, child_dirs, _files in os.walk(directory, followlinks=False):
+            current_path = Path(current)
+            os.chmod(current_path, 0o700)
+            for child in child_dirs:
+                child_path = current_path / child
+                if child_path.is_symlink():
+                    raise ValueError("engine_path_reparse_or_symlink")
         return
 
     system_root = Path(os.environ.get("SystemRoot", r"C:\\Windows"))
