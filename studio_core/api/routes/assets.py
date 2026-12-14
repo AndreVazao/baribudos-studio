@@ -22,6 +22,7 @@ from studio_core.services.asset_registry_service import (
 from studio_core.services.auth_principal import AuthenticatedPrincipal, require_roles
 from studio_core.services.ip_route_auth import assert_ip_edit_access, assert_ip_read_access
 from studio_core.services.project_route_auth import assert_project_access
+from studio_core.services.project_write_lock_service import project_write_lock_dependency
 
 router = APIRouter(prefix="/assets", dependencies=[Depends(require_roles("owner", "admin", "editor"))], tags=["assets"])
 
@@ -249,7 +250,7 @@ def register_asset_record(payload: dict, principal: AuthenticatedPrincipal = Dep
     }
 
 
-@router.post("/upload")
+@router.post("/upload", dependencies=[Depends(project_write_lock_dependency)])
 async def upload_asset(
     file: UploadFile = File(...),
     ip_slug: str = Form(...),
