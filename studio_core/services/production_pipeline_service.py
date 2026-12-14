@@ -407,8 +407,6 @@ def _rewrite_staged_paths(value: Any, staging_root: Path, storage_root: Path) ->
                     source = Path(item).resolve()
                     relative = source.relative_to(staging_root.resolve())
                     if relative.parts and relative.parts[0] == "exports":
-                        if len(relative.parts) > 1 and relative.parts[1] == "age-badges":
-                            continue
                         rewritten[key] = str((storage_root / relative).resolve())
                     else:
                         rewritten[key] = item
