@@ -3,6 +3,7 @@
 ## Backend
 - `python -m venv .venv`
 - instalar `requirements.txt`
+- instalar os pacotes de sistema listados em `deploy/system-packages.txt` (Debian/Ubuntu: `xargs -a deploy/system-packages.txt sudo apt-get install -y`)
 - validar `python deploy/check_runtime.py`
 - arrancar `python deploy/start-backend.py`
 - abrir:
@@ -14,9 +15,11 @@
 - Python
 - FFmpeg
 - FFprobe
-- eSpeak ou eSpeak-NG
+- eSpeak-NG (fallback de desenvolvimento; nunca voz final)
 - Node
 - npm
+
+**Nota de áudio:** o TTS `system_tts` baseado em eSpeak é exclusivamente fallback de desenvolvimento. Em produção é recusado; audiobook final exige provider/voz final aprovados.
 
 ## Dados base
 - existe pelo menos 1 utilizador editorial
