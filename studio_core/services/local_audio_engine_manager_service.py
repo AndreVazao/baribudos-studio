@@ -68,7 +68,7 @@ def _provider_health_url(provider: str, status: Dict[str, Any]) -> str:
     providers = _safe_dict(status.get("providers", {}))
     entry = _safe_dict(providers.get(provider, {}))
     raw = _safe_text(entry.get("api_url"))
-    return validate_loopback_api_url(raw) if raw else "
+    return validate_loopback_api_url(raw) if raw else ""
 
 
 def _provider_health_path(provider: str) -> str:
@@ -171,7 +171,12 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
     }
     if provider == "xtts":
         env["BARIBUDOS_AUDIO_VOICES_ROOT"] = str(resolve_engine_path(root, "voices"))
-    process = spawn_fixed_process(argv, cwd=Path(provider_root).resolve(), env_overrides=env)
+    _ENGINE_TOKENS[provider] = token
+    try:
+        process = spawn_fixed_process(argv, cwd=Path(provider_root).resolve(), env_overrides=env)
+    except Exception:
+        _ENGINE_TOKENS.pop(provider, None)
+        raise
 
     started = time.time()
     while time.time() - started < timeout_seconds:
@@ -195,11 +200,12 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
                 "pid": process.pid,
             }
 
+    _ENGINE_TOKENS.pop(provider, None)
     state = _load_state()
     state[provider] = {
         "started_at": now_iso(),
         "pid": process.pid,
-        "script_path": str(script_path),
+        "script_path": str(server_path),
         "running": False,
         "timeout": True,
     }
