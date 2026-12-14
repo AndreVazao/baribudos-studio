@@ -258,7 +258,7 @@ def _authorized_storage_path(raw: str) -> Path:
 
 
 MODELS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ".")).expanduser().resolve()
-OUTPUTS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ".")).expanduser().resolve()
+OUTPUTS_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ""))
 OUTPUTS_ROOT.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_MODEL = os.getenv("BARIBUDOS_COQUI_MODEL", "tts_models/en/ljspeech/tacotron2-DDC")
@@ -377,7 +377,7 @@ def _authorized_storage_path(raw: str) -> Path:
 
 
 MODELS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ".")).expanduser().resolve()
-OUTPUTS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ".")).expanduser().resolve()
+OUTPUTS_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ""))
 VOICES_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_VOICES_ROOT", ".")).expanduser().resolve()
 OUTPUTS_ROOT.mkdir(parents=True, exist_ok=True)
 VOICES_ROOT.mkdir(parents=True, exist_ok=True)
