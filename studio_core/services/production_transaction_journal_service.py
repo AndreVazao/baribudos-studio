@@ -47,6 +47,10 @@ def _fsync_directory(path: Path) -> bool:
     return True
 
 
+def fsync_directory(path: Path) -> bool:
+    return _fsync_directory(path)
+
+
 def atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(
