@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import hashlib
 import json
+import math
 import shutil
 import subprocess
 import zipfile
@@ -202,7 +203,7 @@ def _validate_artifact(file_path: Any, artifact_kind: str = "file") -> Dict[str,
             duration = float(_safe_dict(metadata.get("format")).get("duration") or 0)
             streams = _safe_list(metadata.get("streams"))
             required_stream = "audio" if artifact_kind == "audiobook" else "video"
-            if duration <= 0 or not any(_safe_dict(stream).get("codec_type") == required_stream for stream in streams):
+            if not math.isfinite(duration) or duration <= 0 or not any(_safe_dict(stream).get("codec_type") == required_stream for stream in streams):
                 raise ValueError(f"{artifact_kind}_stream_or_duration_invalid")
             ffmpeg = shutil.which("ffmpeg")
             if not ffmpeg:
