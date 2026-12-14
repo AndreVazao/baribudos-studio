@@ -212,6 +212,85 @@ class ProductionTransactionJournalTests(unittest.TestCase):
             self.assertEqual(len(pipeline._read_verified_ledger_records(self.root)), 1)
 
 
+    def test_rollback_reconciliation_is_idempotent_after_metadata_before_archive(self) -> None:
+        with patch.object(APP_CONFIG, "storage_root", self.root):
+            journal_path = self._journal("swap_started")
+            self.backup_exports.parent.mkdir(parents=True)
+            self.live_exports.rename(self.backup_exports)
+            original_update_journal = pipeline.update_journal
+
+            def crash_before_archive(path, changes):
+                if changes.get("phase") == "resolved_rollback":
+                    raise RuntimeError("simulated_crash_before_terminal_journal")
+                return original_update_journal(path, changes)
+
+            with patch.object(pipeline, "update_journal", side_effect=crash_before_archive):
+                with self.assertRaisesRegex(RuntimeError, "simulated_crash"):
+                    pipeline.reconcile_incomplete_production_transactions()
+            projects = json.loads((self.root / "data" / "projects.json").read_text(encoding="utf-8"))
+            marker = projects[0]["production"]["reconciliation"]
+            self.assertEqual(marker["journal_id"], "run-journal")
+            self.assertTrue(journal_path.exists())
+            result = pipeline.reconcile_incomplete_production_transactions()
+            self.assertEqual(result[0]["outcome"], "restored_previous_state")
+            self.assertFalse(journal_path.exists())
+            self.assertTrue((self.root / "temp" / "production-staging-evidence" / "run-journal").is_dir())
+            self.assertEqual(pipeline.reconcile_incomplete_production_transactions(), [])
+
+    def test_rollback_evidence_move_is_idempotent_after_move_before_archive(self) -> None:
+        with patch.object(APP_CONFIG, "storage_root", self.root):
+            journal_path = self._journal("swap_started")
+            self.backup_exports.parent.mkdir(parents=True)
+            self.live_exports.rename(self.backup_exports)
+
+            with patch.object(pipeline, "archive_journal", side_effect=RuntimeError("simulated_crash_after_evidence_move")):
+                with self.assertRaisesRegex(RuntimeError, "simulated_crash"):
+                    pipeline.reconcile_incomplete_production_transactions()
+            evidence_path = self.root / "temp" / "production-staging-evidence" / "run-journal"
+            self.assertTrue(evidence_path.is_dir())
+            self.assertFalse(self.stage.exists())
+            self.assertTrue(journal_path.exists())
+            result = pipeline.reconcile_incomplete_production_transactions()
+            self.assertEqual(result[0]["outcome"], "restored_previous_state")
+            self.assertFalse(journal_path.exists())
+            self.assertTrue(evidence_path.is_dir())
+
+    def test_rollback_crash_after_exports_restored_before_run_metadata_is_recoverable(self) -> None:
+        with patch.object(APP_CONFIG, "storage_root", self.root):
+            self._journal("swap_started")
+            self.backup_exports.parent.mkdir(parents=True)
+            self.live_exports.rename(self.backup_exports)
+            with patch.object(pipeline, "_upsert_reconciled_run", side_effect=RuntimeError("simulated_crash_after_export_restore")):
+                with self.assertRaisesRegex(RuntimeError, "simulated_crash"):
+                    pipeline.reconcile_incomplete_production_transactions()
+            result = pipeline.reconcile_incomplete_production_transactions()
+            self.assertEqual(result[0]["outcome"], "restored_previous_state")
+            self.assertTrue((self.root / "temp" / "production-staging-evidence" / "run-journal").is_dir())
+
+    def test_rollback_crash_before_project_metadata_is_recoverable(self) -> None:
+        with patch.object(APP_CONFIG, "storage_root", self.root):
+            self._journal("swap_started")
+            self.backup_exports.parent.mkdir(parents=True)
+            self.live_exports.rename(self.backup_exports)
+            original_update = pipeline.update_json_item
+
+            def crash_project_write(path, item_id, updater):
+                if path == pipeline.PROJECTS_FILE:
+                    raise RuntimeError("simulated_crash_before_project_metadata")
+                return original_update(path, item_id, updater)
+
+            with patch.object(pipeline, "update_json_item", side_effect=crash_project_write):
+                with self.assertRaisesRegex(RuntimeError, "simulated_crash"):
+                    pipeline.reconcile_incomplete_production_transactions()
+            result = pipeline.reconcile_incomplete_production_transactions()
+            self.assertEqual(result[0]["outcome"], "restored_previous_state")
+
+    def test_collector_never_deletes_staging_owned_by_incomplete_journal(self) -> None:
+        with patch.object(APP_CONFIG, "storage_root", self.root):
+            self._journal("prepared")
+            self.assertEqual(pipeline.collect_abandoned_production_staging(min_age_seconds=0), [])
+            self.assertTrue(self.stage.exists())
+
     def test_normal_startup_without_incomplete_journals_has_no_effect(self) -> None:
         with patch.object(APP_CONFIG, "storage_root", self.root):
             before_project = (self.root / "data" / "projects.json").read_bytes()
