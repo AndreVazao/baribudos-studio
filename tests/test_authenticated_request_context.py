@@ -6,6 +6,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from studio_core.services.operation_authorization import require_operation_authorization
+from studio_core.services.local_engine_security import require_authenticated_engine_request
 
 from studio_core.services.auth_principal import (
     AuthenticatedPrincipal,
@@ -53,6 +54,7 @@ class AuthenticatedRequestContextTests(unittest.TestCase):
 
         @app.post("/api/local-engine-manager/start", tags=["local-engine-manager"])
         async def engine_route():
+            require_authenticated_engine_request()
             return {"authorization": current_request_authorization()}
 
         with TestClient(app) as client:
