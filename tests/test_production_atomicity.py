@@ -9,6 +9,7 @@ from unittest.mock import patch
 from studio_core.services import audiobook_service as audiobook
 from studio_core.services import production_pipeline_service as pipeline
 from studio_core.services import website_bundle_service as bundles
+from studio_core.core.config import resolve_storage_path
 
 
 class ProductionAtomicityTests(unittest.TestCase):
@@ -25,7 +26,7 @@ class ProductionAtomicityTests(unittest.TestCase):
             }]), encoding="utf-8")
 
             def fail_after_epub(**_kwargs):
-                staged_epub = pipeline.APP_CONFIG.storage_root / "exports" / "project-atomic" / "ebooks" / "orphan.epub"
+                staged_epub = resolve_storage_path("exports", "project-atomic", "ebooks", "orphan.epub")
                 staged_epub.parent.mkdir(parents=True, exist_ok=True)
                 staged_epub.write_bytes(b"partial-epub")
                 raise RuntimeError("tts_runtime_dependency_missing: espeak-ng")
