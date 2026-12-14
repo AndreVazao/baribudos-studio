@@ -138,10 +138,45 @@ class VerifiedArtifactTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(len(result["blocked_stories"]), 1)
 
-    def test_imported_story_without_prototype_markers_is_not_misclassified(self) -> None:
+    def test_story_without_positive_provenance_is_rejected(self) -> None:
         result = packages._story_origin_validation({
-            "story": {"raw_text": "Original importado e preservado."}
+            "id": "project-no-origin", "saga_slug": "baribudos", "language": "pt-PT",
+            "story": {"raw_text": "Original importado e preservado."},
         })
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error"], "story_revision_provenance_missing")
+
+    def test_imported_story_requires_intake_ledger_and_editorial_approval(self) -> None:
+        project_id = "project-imported-approved"
+        story = {"raw_text": "Original importado e preservado.", "generation_status": "imported"}
+        intake = append_story_intake_record(self.root, {
+            "intake_id": "intake-001", "project_id": project_id, "source_asset_id": "asset-001",
+            "original_filename": "original.txt", "original_sha256": "a" * 64,
+            "extracted_text_sha256": "b" * 64, "origin_type": "baribudos_cross_conversation",
+            "source_platform": "ChatGPT", "language": "pt-PT", "actor_id": "owner-1",
+            "actor_role": "owner", "storage_path": "story-intake/original.txt",
+        })
+        revision = append_story_revision(
+            self.root, story=story, project_id=project_id, saga_id="baribudos",
+            story_id=project_id + ":pt-PT", language="pt-PT", prompt_version="import-v1",
+            provider="none", model="none", actor_id="owner-1",
+        )
+        append_story_approval(
+            self.root, revision_id=revision["revision_id"], project_id=project_id,
+            saga_id="baribudos", language="pt-PT", content_sha256=revision["content_sha256"],
+            decision="approve", actor_id="owner-1", actor_role="owner",
+        )
+        project = {
+            "id": project_id, "saga_slug": "baribudos", "language": "pt-PT", "story": story,
+            "story_revisions": {"pt-PT": revision},
+            "story_source": {
+                "intake_id": "intake-001", "intake_ledger_hash": intake["record_hash"],
+                "original_sha256": "a" * 64, "extracted_text_sha256": "b" * 64,
+                "source_asset_id": "asset-001",
+                "provenance": {"intake_ledger_hash": intake["record_hash"]},
+            },
+        }
+        result = packages._story_origin_validation(project)
         self.assertTrue(result["ok"], result)
 
     def _publishable_project(self, cover: Path, epub: Path, ready_flag: bool) -> dict:
