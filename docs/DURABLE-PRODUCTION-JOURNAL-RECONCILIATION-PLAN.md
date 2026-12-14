@@ -73,3 +73,15 @@ Re-running reconciliation over a terminal/archived journal has no effect. A reso
 - Issue #26 authentication, server-side RBAC, private storage exposure and route authorization. It remains a separate P0 security boundary and must be addressed in its own slice.
 - Delta/overlay replacement for the full asset-tree copy per run.
 - Real story provider configuration, live character-faithful image generation, André's final audiobook voice, and real Website publication. These remain unproven and require André's configuration/decisions.
+
+
+## Implementation status — PR #115
+
+- Added `production_transaction_journal_service.py`: canonical journal digests, deterministic export-tree manifests, symlink/special-file rejection, atomic same-directory journal replacement, file fsync, parent-directory fsync where supported, and durable committed/rolled-back archives. Journal/archive/evidence directories use restrictive permissions where supported.
+- The production pipeline now freezes before/after project snapshots, export manifests and staged revision identities into a durable journal before swapping exports. It persists each transaction phase and only archives the journal after the metadata, exports and expected ledger records have been verified.
+- FastAPI lifespan runs reconciliation after storage bootstrap and before memory/background services start. New production runs also reconcile pending journals before starting.
+- Reconciliation uses the per-project cross-process lock. It completes a commit only when the proposed export tree and project snapshot are hash-proven; it restores the prior export tree only when the previous tree is hash-proven and the ledger proves no commit. Any corrupt journal, path escape, ledger mismatch or ambiguous live state raises a fail-closed error without modifying exports.
+- Resolved commits archive the journal and clean staging/backup material. Resolved rollbacks archive the journal and move staging to a separate evidence directory rather than deleting failed-run evidence.
+- Added tests for crash-before-swap, crash between the two export renames, post-swap/pre-metadata, post-metadata/pre-ledger, post-ledger/pre-terminal-journal, idempotent second reconciliation, corrupt journal digest, divergent export hashes, symlink rejection, and no-op startup without journals.
+- The current backend CI run reported 375 tests passing (6 skipped) on the then-current head; this is not final-head validation until all workflows finish on the final SHA.
+
