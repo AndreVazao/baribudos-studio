@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from fastapi import Form, HTTPException
+from fastapi import Form, HTTPException, Path as FastAPIPath
 
 from studio_core.core.config import APP_CONFIG, resolve_storage_path
 
@@ -76,6 +76,15 @@ def project_write_lock_dependency(project_id: str | None = Form(default=None)):
     """FastAPI dependency used by multipart project-write endpoints."""
     if not str(project_id or "").strip():
         return
+    try:
+        with project_write_lock(str(project_id), timeout_seconds=0.25):
+            yield
+    except ProjectWriteLockBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def project_write_lock_path_dependency(project_id: str = FastAPIPath(...)):
+    """FastAPI dependency for project write routes whose ID is in the URL."""
     try:
         with project_write_lock(str(project_id), timeout_seconds=0.25):
             yield
