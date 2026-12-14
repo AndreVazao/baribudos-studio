@@ -10,6 +10,7 @@ from uuid import uuid4
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
 from studio_core.core.config import resolve_storage_path
+from studio_core.services.local_engine_security import validate_engine_install_root
 
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
 
@@ -265,7 +266,7 @@ def _initial_status(paths: Dict[str, str], os_name: str) -> Dict[str, Any]:
 
 def setup_local_ai_installer(payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = payload or {}
-    install_root = Path(str(payload.get("install_root", "")).strip() or _default_install_root()).expanduser().resolve()
+    install_root = validate_engine_install_root(str(payload.get("install_root", "")).strip() or _default_install_root())
     os_name = _detect_os()
     paths = _build_paths(install_root)
 
