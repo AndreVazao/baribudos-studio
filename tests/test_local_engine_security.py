@@ -212,5 +212,54 @@ class LocalEngineSecurityTests(unittest.TestCase):
         self.assertNotIn("https:", csp)
 
 
+    def test_real_api_lifespan_never_launches_present_local_engine_scripts(self):
+        runtime = self.storage / "ai_runtime"
+        engine = runtime / "stable_diffusion"
+        engine.mkdir(parents=True)
+        fake_launch = engine / "launch.py"
+        marker = self.root / "unauthorized-launch-marker"
+        fake_launch.write_text(
+            "from pathlib import Path\\nPath(" + repr(str(marker)) + ").write_text('executed')\\n",
+            encoding="utf-8",
+        )
+        with patch.object(ai_runtime_bootstrap, "RUNTIME_DIR", runtime), patch.object(
+            studio_api, "bootstrap_system"
+        ), patch.object(studio_api, "initialize_memory_core"), patch(
+            "studio_core.services.production_pipeline_service.reconcile_incomplete_production_transactions"
+        ), patch("subprocess.Popen") as process:
+            with TestClient(studio_api.app):
+                self.assertTrue(fake_launch.is_file())
+                self.assertFalse(marker.exists())
+            process.assert_not_called()
+        self.assertFalse(marker.exists())
+
+    def test_authenticated_authorized_engine_start_api_still_dispatches_start(self):
+        principal = AuthenticatedPrincipal(user_id="owner-1", name="Owner", role="owner")
+        overrides = studio_api.app.dependency_overrides
+        original = dict(overrides)
+        studio_api.app.dependency_overrides[require_api_auth] = lambda: principal
+        studio_api.app.dependency_overrides[require_operation_authorization] = lambda: None
+        studio_api.app.dependency_overrides[get_current_principal] = lambda: principal
+        try:
+            with patch.object(local_engine_manager_route, "start_provider", return_value={
+                "ok": True, "provider": "automatic1111", "running": True, "pid": 4321
+            }) as start, patch.object(studio_api, "bootstrap_system"), patch.object(
+                studio_api, "initialize_memory_core"
+            ), patch("studio_core.services.production_pipeline_service.reconcile_incomplete_production_transactions"):
+                with TestClient(studio_api.app) as client:
+                    response = client.post(
+                        "/api/local-engine-manager/start",
+                        json={"provider": "automatic1111"},
+                        headers={"Authorization": "Bearer test-session"},
+                    )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertTrue(response.json()["ok"])
+            start.assert_called_once_with("automatic1111")
+        finally:
+            studio_api.app.dependency_overrides.clear()
+            studio_api.app.dependency_overrides.update(original)
+
+
+
 if __name__ == "__main__":
     unittest.main()
