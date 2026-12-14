@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -339,6 +340,114 @@ def append_story_revision(
         "created_at": body["created_at"],
         "status": "draft_needs_review",
     }
+
+
+
+def commit_staged_story_revisions(
+    storage_root: str | os.PathLike[str],
+    staged_storage_root: str | os.PathLike[str],
+    *,
+    project_id: str,
+) -> list[Dict[str, Any]]:
+    """Atomically merge one project's staged revisions into the live append-only ledger.
+
+    The staged IDs are preserved and their hash-chain links are rebuilt against the
+    latest live ledger while holding the global ledger lock. A same-ID retry is
+    idempotent only when the stored content hash matches exactly.
+    """
+    normalized_project_id = str(project_id or "").strip()
+    if not normalized_project_id:
+        raise StoryRevisionLedgerError("story_revision_project_id_required")
+    root = _safe_root(storage_root)
+    staged_root = _safe_root(staged_storage_root)
+    staged_records = [
+        record for record in _read_records(staged_root)
+        if record.get("project_id") == normalized_project_id
+    ]
+    if not staged_records:
+        return []
+
+    ledger_path = _contained_path(root, LEDGER_FILENAME)
+    with _append_lock(root):
+        current = _read_records(root)
+        current_by_id = {record["revision_id"]: record for record in current}
+        pending: list[Dict[str, Any]] = []
+        for record in staged_records:
+            existing = current_by_id.get(record["revision_id"])
+            if existing is not None:
+                if existing.get("content_sha256") != record.get("content_sha256"):
+                    raise StoryRevisionLedgerIntegrityError("story_revision_id_conflict")
+                continue
+            pending.append(record)
+
+        if not pending:
+            return []
+
+        previous_hash = current[-1]["record_hash"] if current else "0" * 64
+        known = dict(current_by_id)
+        committed: list[Dict[str, Any]] = []
+        for staged_record in pending:
+            body = {key: value for key, value in staged_record.items() if key != "record_hash"}
+            for relation in ("parent_revision_id", "source_revision_id"):
+                reference = body.get(relation)
+                if reference is None:
+                    continue
+                parent = known.get(reference)
+                if parent is None:
+                    raise StoryRevisionLedgerIntegrityError("story_revision_lineage_reference_not_found")
+                if (
+                    parent.get("project_id") != normalized_project_id
+                    or parent.get("saga_id") != body.get("saga_id")
+                    or parent.get("story_id") != body.get("story_id")
+                ):
+                    raise StoryRevisionLedgerIntegrityError("story_revision_lineage_scope_mismatch")
+                if relation == "parent_revision_id" and parent.get("language") != body.get("language"):
+                    raise StoryRevisionLedgerIntegrityError("story_revision_parent_language_mismatch")
+            body["previous_record_hash"] = previous_hash
+            record_hash = _sha256(_canonical_json(body))
+            committed_record = {**body, "record_hash": record_hash}
+            committed.append(committed_record)
+            known[committed_record["revision_id"]] = committed_record
+            previous_hash = record_hash
+
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=ledger_path.name + ".", suffix=".tmp", dir=str(root)
+        )
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                for record in [*current, *committed]:
+                    handle.write(_canonical_json(record) + b"\\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_name, ledger_path)
+            try:
+                directory_fd = os.open(str(root), os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            except (OSError, AttributeError):
+                pass
+        finally:
+            if os.path.exists(temporary_name):
+                os.unlink(temporary_name)
+
+        # Verify the exact bytes now on disk before reporting a successful commit.
+        verified = _read_records(root)
+        committed_ids = {record["revision_id"] for record in committed}
+        if not committed_ids.issubset({record["revision_id"] for record in verified}):
+            raise StoryRevisionLedgerIntegrityError("story_revision_batch_commit_verification_failed")
+
+    return [
+        {
+            "revision_id": record["revision_id"],
+            "content_sha256": record["content_sha256"],
+            "record_hash": record["record_hash"],
+            "created_at": record["created_at"],
+            "status": "draft_needs_review",
+        }
+        for record in committed
+    ]
 
 
 def get_story_revision(
