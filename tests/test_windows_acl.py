@@ -34,7 +34,7 @@ class WindowsACLTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary)
             completed = type("Completed", (), {"returncode": 1})()
-            with patch.object(windows_acl.os, "name", "nt"), patch.object(
+            with patch.object(windows_acl, "_is_windows", return_value=True), patch.object(
                 windows_acl.getpass, "getuser", return_value="Andre"
             ), patch.object(windows_acl.subprocess, "run", return_value=completed):
                 with self.assertRaises(OSError):
