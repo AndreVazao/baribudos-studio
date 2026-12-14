@@ -28,6 +28,28 @@ def _assert_no_link_components(path: Path) -> Path:
     return absolute
 
 
+
+def validate_engine_install_root(root_value: str | os.PathLike[str]) -> Path:
+    raw = Path(root_value).expanduser()
+    if not raw.is_absolute():
+        raise ValueError("engine_root_must_be_absolute")
+    candidate = Path(os.path.abspath(os.fspath(raw)))
+    storage_root = APP_CONFIG.storage_root.expanduser().resolve()
+    try:
+        candidate.relative_to(storage_root)
+    except ValueError as exc:
+        raise ValueError("engine_root_outside_authorized_storage") from exc
+
+    cursor = Path(candidate.anchor)
+    for component in candidate.parts[1:]:
+        cursor = cursor / component
+        if cursor.exists() or cursor.is_symlink():
+            if _is_reparse_or_link(cursor):
+                raise ValueError("engine_path_reparse_or_symlink")
+        else:
+            break
+    return candidate
+
 def resolve_engine_path(root_value: str | os.PathLike[str], *parts: str) -> Path:
     raw_root = Path(root_value).expanduser()
     if not raw_root.is_absolute():
