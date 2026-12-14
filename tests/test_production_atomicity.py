@@ -13,7 +13,7 @@ from studio_core.services import local_audio_installer_service as audio_installe
 from studio_core.services import publication_package_service as packages
 from studio_core.services import age_badge_service as badges
 from studio_core.services.story_revision_ledger_service import append_story_revision, commit_staged_story_revisions, verify_story_revision_ledger
-from studio_core.core.config import resolve_storage_path
+from studio_core.core.config import resolve_storage_path, storage_root_context
 
 
 class ProductionAtomicityTests(unittest.TestCase):
@@ -251,7 +251,7 @@ class ProductionAtomicityTests(unittest.TestCase):
             root = Path(temp_dir)
             staging = root / "temp" / "stage"
             runtime = {"palette": {"character_base": "#8B5E3C", "accent": "#D4A73C"}, "canons": {}}
-            with patch.object(badges, "load_ip_runtime", return_value=runtime), \\
+            with patch.object(badges, "load_ip_runtime", return_value=runtime), \
                  patch.object(pipeline.APP_CONFIG, "storage_root", root):
                 with storage_root_context(staging):
                     badge = badges.generate_age_badge(
