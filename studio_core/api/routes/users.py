@@ -177,7 +177,7 @@ def patch_user_pin(user_id: str, payload: UserPinPatch) -> dict:
         user = update_json_item(USERS_FILE, user_id, updater)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    _try_revoke_user_sessions(_session_manager(), user_id)
+    _try_revoke_user_sessions(user_id)
     return {"ok": True, "user": public_user(user)}
 
 

@@ -24,6 +24,7 @@ class UserLoginSessionTests(unittest.TestCase):
             users, "_session_manager"
         ) as manager:
             manager.return_value.check_login_lockout.return_value = 0
+            manager.return_value.record_login_failure.return_value = 0
             manager.return_value.create.return_value = session
             result = users.login(users.LoginPayload(name=" test owner ", pin="legacy123"))
         self.assertEqual(result["session"], session)
@@ -43,6 +44,7 @@ class UserLoginSessionTests(unittest.TestCase):
             users, "list_json_items", return_value=[user]
         ), patch.object(users, "update_json_item") as update, patch.object(users, "_session_manager") as manager:
             manager.return_value.check_login_lockout.return_value = 0
+            manager.return_value.record_login_failure.return_value = 0
             manager.return_value.create.return_value = {"token": "opaque", "expires_at": "future"}
             result = users.login(users.LoginPayload(name="Test Owner", pin="secret"))
         self.assertNotIn("pin", result["user"])
@@ -53,6 +55,7 @@ class UserLoginSessionTests(unittest.TestCase):
             users, "list_json_items", return_value=[dict(self.user)]
         ), patch.object(users, "_session_manager") as manager:
             manager.return_value.check_login_lockout.return_value = 0
+            manager.return_value.record_login_failure.return_value = 0
             with self.assertRaises(HTTPException) as raised:
                 users.login(users.LoginPayload(name="Test Owner", pin="wrong"))
         self.assertEqual(raised.exception.status_code, 401)
@@ -64,6 +67,7 @@ class UserLoginSessionTests(unittest.TestCase):
             users, "list_json_items", return_value=[inactive]
         ), patch.object(users, "_session_manager") as manager:
             manager.return_value.check_login_lockout.return_value = 0
+            manager.return_value.record_login_failure.return_value = 0
             with self.assertRaises(HTTPException) as raised:
                 users.login(users.LoginPayload(name="Test Owner", pin="legacy123"))
         self.assertEqual(raised.exception.status_code, 401)
