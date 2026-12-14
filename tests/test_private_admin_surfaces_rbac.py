@@ -54,7 +54,13 @@ class PrivateAdminSurfacesRBACTests(unittest.TestCase):
             ("POST", "/api/local-ai/setup"),
             ("GET", "/api/local-audio/status"),
             ("GET", "/api/local-engine-manager/status"),
+            ("POST", "/api/local-engine-manager/start"),
+            ("POST", "/api/local-engine-manager/ensure"),
+            ("POST", "/api/local-engine-manager/stop"),
             ("GET", "/api/local-audio-engine-manager/status"),
+            ("POST", "/api/local-audio-engine-manager/start"),
+            ("POST", "/api/local-audio-engine-manager/ensure"),
+            ("POST", "/api/local-audio-engine-manager/stop"),
             ("GET", "/api/system-smoke"),
             ("GET", "/api/system-smoke-v1"),
         )
@@ -69,6 +75,8 @@ class PrivateAdminSurfacesRBACTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/settings", json={"youtube_publish": True}).status_code, 403)
         self.assertEqual(self.client.post("/api/local-ai/setup", json={}).status_code, 403)
         self.assertEqual(self.client.post("/api/local-audio-engine-manager/stop", json={"provider": "x"}).status_code, 403)
+        self.assertEqual(self.client.post("/api/local-engine-manager/start", json={"provider": "stable_diffusion"}).status_code, 403)
+        self.assertEqual(self.client.post("/api/local-audio-engine-manager/start", json={"provider": "coqui_tts"}).status_code, 403)
         self.assertEqual(self.client.post("/api/system-smoke/project-1").status_code, 403)
 
     def test_saga_can_edit_legacy_role_segment_is_ignored(self):
