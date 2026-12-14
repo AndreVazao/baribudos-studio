@@ -139,7 +139,7 @@ class VerifiedArtifactTests(unittest.TestCase):
             },
         })
         self.assertFalse(result["ok"])
-        self.assertEqual(len(result["blocked_stories"]), 1)
+        self.assertTrue(any(item.get("error") == "prototype_story_origin_not_publishable" for item in result["blocked_stories"]))
 
     def test_story_without_positive_provenance_is_rejected(self) -> None:
         result = packages._story_origin_validation({
