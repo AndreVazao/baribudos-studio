@@ -150,7 +150,10 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
     python_name = "python.exe" if _is_windows() else "python"
     python_path = resolve_engine_path(provider_root, "venv", "Scripts" if _is_windows() else "bin", python_name)
     server_name = "server_coqui.py" if provider == "coqui_tts" else "server_xtts.py"
-    resolve_engine_path(provider_root, server_name)
+    server_path = resolve_engine_path(provider_root, server_name)
+    server_source = server_path.read_text(encoding="utf-8")
+    if "_require_engine_auth" not in server_source or "BARIBUDOS_STORAGE_ROOT" not in server_source:
+        raise ValueError("engine_server_requires_secure_reconfiguration")
     argv = [
         str(python_path), "-m", "uvicorn",
         f"{'server_coqui' if provider == 'coqui_tts' else 'server_xtts'}:app",
@@ -179,7 +182,7 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
             state[provider] = {
                 "started_at": now_iso(),
                 "pid": process.pid,
-                "script_path": str(provider_root / server_name),
+                "script_path": str(server_path),
                 "running": True,
             }
             _save_state(state)
