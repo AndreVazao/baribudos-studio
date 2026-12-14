@@ -126,9 +126,9 @@ class LoginPinSessionHardeningTests(unittest.TestCase):
             auth_principal, "get_json_item", return_value=changed
         ):
             with self.assertRaises(HTTPException) as raised:
-                auth_principal.get_current_principal(
+                asyncio.run(auth_principal.get_current_principal(
                     HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
-                )
+                ))
         self.assertEqual(raised.exception.status_code, 401)
         self.assertIsNone(self.manager.resolve(token))
 
