@@ -67,11 +67,20 @@ def _validate_referenced_project_readiness(group: Dict[str, Any]) -> None:
     projects = read_json("data/projects.json", [])
     if not isinstance(projects, list):
         projects = []
-    projects_by_id = {
-        _normalize_text(project.get("id")): project
-        for project in projects
-        if isinstance(project, dict) and _normalize_text(project.get("id"))
-    }
+    projects_by_id: Dict[str, Dict[str, Any]] = {}
+    for project in projects:
+        if not isinstance(project, dict):
+            continue
+        commercial = project.get("commercial") if isinstance(project.get("commercial"), dict) else {}
+        identifiers = {
+            _normalize_text(project.get("id")),
+            _normalize_text(project.get("product_id")),
+            _normalize_text(project.get("website_product_id")),
+            _normalize_text(commercial.get("product_id")),
+            _normalize_text(commercial.get("website_product_id")),
+        }
+        for identifier in identifiers - {""}:
+            projects_by_id[identifier] = project
     for index, item in enumerate(_safe_list(group.get("items"))):
         if not isinstance(item, dict):
             continue
