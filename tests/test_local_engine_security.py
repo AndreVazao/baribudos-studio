@@ -58,6 +58,26 @@ class LocalEngineSecurityTests(unittest.TestCase):
             self.assertEqual(args[0], ["python.exe", "main.py", "--port", "8188"])
             self.assertIs(kwargs["shell"], False)
 
+    def test_service_start_rejects_calls_without_api_principal(self):
+        with patch.object(local_engine_security, "current_request_principal", return_value=None):
+            with self.assertRaises(local_engine_security.LocalEngineSecurityError):
+                start_provider("stable_diffusion")
+
+    def test_provider_argv_uses_only_fixed_python_entrypoint_and_loopback_args(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            engine = root / "comfyui"
+            (engine / "venv" / "bin").mkdir(parents=True)
+            (engine / "venv" / "bin" / "python").write_text("", encoding="utf-8")
+            (engine / "main.py").write_text("", encoding="utf-8")
+            (root / "outputs").mkdir()
+            status = {"paths": {"root": str(root)}}
+            with patch("studio_core.services.local_engine_manager_service._is_windows", return_value=False):
+                argv, cwd, _ = _engine_command("stable_diffusion", status)
+            self.assertEqual(argv[1:], [str(engine / "main.py"), "--listen", "127.0.0.1", "--port", "8188"])
+            self.assertEqual(cwd, engine)
+            self.assertFalse(any(";" in argument or "&" in argument for argument in argv))
+
 
 if __name__ == "__main__":
     unittest.main()
