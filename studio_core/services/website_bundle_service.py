@@ -4,7 +4,8 @@ import json
 from typing import Any, Dict
 from urllib import error, request
 
-from studio_core.core.storage import list_json_items
+from studio_core.core.storage import list_json_items, read_json
+from studio_core.services.publication_package_service import build_publication_package
 from studio_core.services.commerce_group_service import mark_commerce_group_publish_state
 from studio_core.services.credential_resolver_service import resolve_credential
 
@@ -62,10 +63,36 @@ def _load_group(group_id: str) -> Dict[str, Any] | None:
     return None
 
 
+def _validate_referenced_project_readiness(group: Dict[str, Any]) -> None:
+    projects = read_json("data/projects.json", [])
+    if not isinstance(projects, list):
+        projects = []
+    projects_by_id = {
+        _normalize_text(project.get("id")): project
+        for project in projects
+        if isinstance(project, dict) and _normalize_text(project.get("id"))
+    }
+    for index, item in enumerate(_safe_list(group.get("items"))):
+        if not isinstance(item, dict):
+            continue
+        project_id = _normalize_text(item.get("project_id") or item.get("source_project_id"))
+        product_id = _normalize_text(item.get("product_id"))
+        project = projects_by_id.get(project_id) if project_id else None
+        if project is None and product_id:
+            project = projects_by_id.get(product_id)
+        if project is None:
+            continue
+        package = build_publication_package(project)
+        if not bool(_safe_list([package]).__len__() and isinstance(package, dict) and package.get("ready_for_publish") is True):
+            raise ValueError(f"bundle_project_not_publishable:{project.get('id')}:{index}")
+
+
 def publish_commerce_group_to_website(group_id: str) -> Dict[str, Any]:
     group = _load_group(group_id)
     if not group:
         raise ValueError("commerce_group_not_found")
+
+    _validate_referenced_project_readiness(group)
 
     payload = {
         "group_id": group.get("id"),
