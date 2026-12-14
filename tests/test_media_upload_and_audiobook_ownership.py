@@ -42,6 +42,27 @@ class MediaUploadAndAudiobookOwnershipTests(unittest.TestCase):
             self.assertEqual(response.status_code, 413)
             self.assertFalse(destination.exists())
 
+
+    def test_asset_upload_without_project_id_succeeds_without_lock_generator_error(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            destination = Path(temp_dir) / "asset.png"
+            asset = {
+                "asset_id": "asset-global-1", "ip_slug": "test", "asset_type": "cover",
+                "context": "story", "status": "draft", "storage_path": "editorial/assets/test/cover/asset.png",
+            }
+            with patch.object(assets, "_build_asset_storage_path", return_value=(destination, "editorial/assets/test/cover/asset.png")), \
+                 patch.object(assets, "register_asset", return_value=asset), \
+                 patch.object(assets, "update_asset", return_value=asset):
+                response = self.client.post(
+                    "/api/assets/upload",
+                    data={"ip_slug": "test", "asset_type": "cover", "context": "story"},
+                    files={"file": ("asset.png", b"\\x89PNG\\r\\n\\x1a\\n" + b"payload", "image/png")},
+                )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["asset"]["asset_id"], "asset-global-1")
+            self.assertTrue(destination.is_file())
+
+
     def test_voice_sample_upload_rejects_mismatched_audio_signature(self):
         with patch.object(voice_library, "add_voice_sample") as add_sample:
             response = self.client.post(
