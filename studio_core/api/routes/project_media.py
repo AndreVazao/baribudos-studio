@@ -11,6 +11,7 @@ from studio_core.core.config import APP_CONFIG
 from studio_core.core.storage import read_json
 from studio_core.services.project_route_auth import require_project_path_access
 from studio_core.services.secure_media_stream import secure_storage_file_response
+from studio_core.services.project_write_lock_service import project_write_lock
 
 router = APIRouter(prefix="/projects", tags=["project-media"])
 
@@ -140,20 +141,28 @@ def get_project_media(
     path: str = Query(..., min_length=1, max_length=2048),
     principal=Depends(require_project_path_access),
 ) -> StreamingResponse:
-    relative_path = _resolve_project_media(project_id, path)
-    filename = PurePosixPath(relative_path).name
-    media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-    inline = media_type.startswith(("image/", "audio/", "video/"))
-    safe_name = "".join(char for char in filename if char.isalnum() or char in "._-") or "media"
-    disposition = "inline" if inline else "attachment"
-    return secure_storage_file_response(
-        relative_path,
-        media_type=media_type,
-        storage_root=APP_CONFIG.storage_root,
-        range_header=request.headers.get("range"),
-        headers={
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": f'{disposition}; filename="{safe_name}"',
-        },
-    )
+    try:
+        with project_write_lock(project_id, timeout_seconds=0.25):
+            relative_path = _resolve_project_media(project_id, path)
+            filename = PurePosixPath(relative_path).name
+            media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+            inline = media_type.startswith(("image/", "audio/", "video/"))
+            safe_name = "".join(char for char in filename if char.isalnum() or char in "._-") or "media"
+            disposition = "inline" if inline else "attachment"
+            # secure_storage_file_response pins the file descriptor before the lock is released.
+            return secure_storage_file_response(
+                relative_path,
+                media_type=media_type,
+                storage_root=APP_CONFIG.storage_root,
+                range_header=request.headers.get("range"),
+                headers={
+                    "Cache-Control": "private, no-store",
+                    "X-Content-Type-Options": "nosniff",
+                    "Content-Disposition": f'{disposition}; filename="{safe_name}"',
+                },
+            )
+    except Exception as exc:
+        from studio_core.services.project_write_lock_service import ProjectWriteLockBusy
+        if isinstance(exc, ProjectWriteLockBusy):
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise

@@ -13,6 +13,7 @@ from studio_core.services.auth_principal import AuthenticatedPrincipal
 from studio_core.services.story_intake_service import MAX_UPLOAD_BYTES, StoryIntakeError, extract_story_text, import_story_file
 from studio_core.services.story_revision_ledger_service import StoryRevisionLedgerError, get_story_revision
 
+from studio_core.services.project_write_lock_service import project_write_lock_path_dependency
 from studio_core.services.story_source_service import (
     get_story_source,
     get_story_source_gate,
@@ -31,7 +32,7 @@ def read_story_source(project_id: str, _principal=Depends(require_project_path_a
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@router.post("/{project_id}")
+@router.post("/{project_id}", dependencies=[Depends(project_write_lock_path_dependency)])
 def write_story_source(project_id: str, payload: dict | None = None, principal: AuthenticatedPrincipal = Depends(require_project_path_access)) -> dict:
     if principal.role.lower() not in {"owner", "admin", "creator", "editor"}:
         raise HTTPException(status_code=403, detail="Sem permissão para editar o texto original.")
@@ -41,7 +42,7 @@ def write_story_source(project_id: str, payload: dict | None = None, principal: 
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/{project_id}/lock")
+@router.post("/{project_id}/lock", dependencies=[Depends(project_write_lock_path_dependency)])
 def lock_text(project_id: str, approved: bool = False, principal: AuthenticatedPrincipal = Depends(require_project_path_access)) -> dict:
     if principal.role.lower() not in {"owner", "admin", "creator"}:
         raise HTTPException(status_code=403, detail="Sem permissão para bloquear ou aprovar o texto.")
@@ -109,7 +110,7 @@ async def preview_story_source(
         await file.close()
 
 
-@router.post("/{project_id}/import")
+@router.post("/{project_id}/import", dependencies=[Depends(project_write_lock_path_dependency)])
 async def import_story_source(
     project_id: str,
     file: UploadFile = File(...),

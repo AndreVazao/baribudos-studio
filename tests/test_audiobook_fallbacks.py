@@ -13,7 +13,7 @@ class AudiobookFallbackTests(unittest.TestCase):
     def test_system_tts_fails_instead_of_writing_silent_audio_when_engine_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             output_path = Path(temp_dir) / "segment.wav"
-            with patch.object(audiobook, "_espeak_command", return_value=""):
+            with patch.object(audiobook.APP_CONFIG, "environment", "test"), patch.object(audiobook, "_espeak_command", return_value=""):
                 with self.assertRaisesRegex(RuntimeError, "tts_runtime_dependency_missing.*espeak-ng"):
                     audiobook._synthesize_system_tts(
                         "Uma história para testar.",
@@ -26,7 +26,7 @@ class AudiobookFallbackTests(unittest.TestCase):
     def test_audiobook_does_not_complete_when_system_tts_is_unavailable(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             with patch.object(audiobook, "resolve_storage_path", side_effect=lambda *parts: Path(temp_dir).joinpath(*parts)):
-                with patch.object(audiobook, "_resolve_default_provider", return_value="system_tts"):
+                with patch.object(audiobook.APP_CONFIG, "environment", "test"), patch.object(audiobook, "_resolve_default_provider", return_value="system_tts"):
                     with patch.object(audiobook, "_espeak_command", return_value=""):
                         with self.assertRaisesRegex(RuntimeError, "tts_runtime_dependency_missing.*espeak-ng"):
                             audiobook.build_audiobook(
@@ -159,19 +159,20 @@ class AudiobookFallbackTests(unittest.TestCase):
 
             with patch.object(audiobook, "resolve_storage_path", side_effect=lambda *parts: Path(temp_dir).joinpath(*parts)):
                 with patch.object(audiobook, "_resolve_default_provider", return_value="system_tts"):
-                    with patch.object(audiobook, "_synthesize_system_tts", side_effect=synthesize_silence):
-                        with self.assertRaisesRegex(RuntimeError, "silencioso"):
-                            audiobook.build_audiobook(
-                                {
-                                    "pt-PT": {
-                                        "pages": [{"pageNumber": 1, "text": "Texto de teste."}]
-                                    }
-                                },
-                                {
-                                    "project_id": "project-silent",
-                                    "project_title": "Silencio",
-                                },
-                            )
+                    with patch.object(audiobook, "_validate_system_tts_runtime", return_value="espeak-ng"):
+                        with patch.object(audiobook, "_synthesize_system_tts", side_effect=synthesize_silence):
+                            with self.assertRaisesRegex(RuntimeError, "silencioso"):
+                                audiobook.build_audiobook(
+                                    {
+                                        "pt-PT": {
+                                            "pages": [{"pageNumber": 1, "text": "Texto de teste."}]
+                                        }
+                                    },
+                                    {
+                                        "project_id": "project-silent",
+                                        "project_title": "Silencio",
+                                    },
+                                )
 
             expected_output = Path(temp_dir) / "exports" / "project-silent" / "audiobooks" / "silencio_pt_pt.wav"
             self.assertFalse(expected_output.exists())
@@ -180,11 +181,12 @@ class AudiobookFallbackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             with patch.object(audiobook, "resolve_storage_path", side_effect=lambda *parts: Path(temp_dir).joinpath(*parts)):
                 with patch.object(audiobook, "_resolve_default_provider", return_value="system_tts"):
-                    with self.assertRaisesRegex(ValueError, "não contém texto"):
-                        audiobook.build_audiobook(
-                            {"pt-PT": {"pages": []}},
-                            {"project_id": "project-3", "project_title": "Vazio"},
-                        )
+                    with patch.object(audiobook, "_validate_system_tts_runtime", return_value="espeak-ng"):
+                        with self.assertRaisesRegex(ValueError, "não contém texto"):
+                            audiobook.build_audiobook(
+                                {"pt-PT": {"pages": []}},
+                                {"project_id": "project-3", "project_title": "Vazio"},
+                            )
 
 
 if __name__ == "__main__":

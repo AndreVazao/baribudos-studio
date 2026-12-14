@@ -126,6 +126,9 @@ def publish_commerce_group_to_website(group_id: str) -> Dict[str, Any]:
     if not group:
         raise ValueError("commerce_group_not_found")
 
+    items = _safe_list(group.get("items"))
+    if not items:
+        raise ValueError("commerce_group_items_required")
     _validate_referenced_project_readiness(group)
 
     payload = {

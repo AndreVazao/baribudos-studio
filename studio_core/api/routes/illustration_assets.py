@@ -10,6 +10,7 @@ from studio_core.services.illustration_asset_service import (
     attach_uploaded_frame_image,
     build_storyboard_manifest,
 )
+from studio_core.services.project_write_lock_service import project_write_lock_dependency
 from studio_core.services.project_route_auth import (
     require_project_form_access,
     require_project_path_access,
@@ -22,7 +23,7 @@ router = APIRouter(
 )
 
 
-@router.post("/upload")
+@router.post("/upload", dependencies=[Depends(project_write_lock_dependency)])
 async def upload_frame_asset(
     project_id: str = Form(...),
     frame_id: str = Form(...),

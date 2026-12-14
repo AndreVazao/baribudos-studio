@@ -9,6 +9,7 @@ from studio_core.services.story_approval_ledger_service import is_project_story_
 from studio_core.services.illustration_integration_service import build_video_frame_sequence
 from studio_core.services.project_authorization import require_project_access
 from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
+from studio_core.services.project_write_lock_service import project_write_lock_path_dependency
 
 router = APIRouter(prefix="/videos", tags=["videos"])
 
@@ -23,7 +24,7 @@ def _get_project(project_id: str) -> dict | None:
     return None
 
 
-@router.post("/export/{project_id}")
+@router.post("/export/{project_id}", dependencies=[Depends(project_write_lock_path_dependency)])
 def export_video(
     project_id: str,
     payload: dict | None = None,

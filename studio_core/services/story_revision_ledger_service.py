@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -339,6 +340,124 @@ def append_story_revision(
         "created_at": body["created_at"],
         "status": "draft_needs_review",
     }
+
+
+
+def commit_staged_story_revisions(
+    storage_root: str | os.PathLike[str],
+    staged_storage_root: str | os.PathLike[str],
+    *,
+    project_id: str,
+) -> list[Dict[str, Any]]:
+    """Atomically append staged project revisions if the live ledger is unchanged.
+
+    The staged ledger is a snapshot of the live chain taken before generation.
+    If any other process appends while this run is in progress, fail closed rather
+    than rewrite record hashes already referenced by project metadata.
+    """
+    normalized_project_id = str(project_id or "").strip()
+    if not normalized_project_id:
+        raise StoryRevisionLedgerError("story_revision_project_id_required")
+    root = _safe_root(storage_root)
+    staged_root = _safe_root(staged_storage_root)
+    staged_records = _read_records(staged_root)
+    staged_project_records = [
+        record for record in staged_records
+        if record.get("project_id") == normalized_project_id
+    ]
+    if not staged_project_records:
+        return []
+
+    ledger_path = _contained_path(root, LEDGER_FILENAME)
+    with _append_lock(root):
+        current = _read_records(root)
+        current_by_id = {record["revision_id"]: record for record in current}
+        baseline = [
+            record for record in staged_records
+            if record["revision_id"] in current_by_id
+        ]
+        if len(baseline) != len(current) or any(
+            baseline[index]["revision_id"] != current[index]["revision_id"]
+            or baseline[index]["record_hash"] != current[index]["record_hash"]
+            for index in range(min(len(baseline), len(current)))
+        ):
+            raise StoryRevisionLedgerError("story_revision_ledger_changed_during_staging")
+
+        pending = []
+        for record in staged_project_records:
+            existing = current_by_id.get(record["revision_id"])
+            if existing is not None:
+                if (
+                    existing.get("content_sha256") != record.get("content_sha256")
+                    or existing.get("record_hash") != record.get("record_hash")
+                ):
+                    raise StoryRevisionLedgerIntegrityError("story_revision_id_conflict")
+                continue
+            pending.append(record)
+
+        if not pending:
+            return []
+
+        previous_hash = current[-1]["record_hash"] if current else "0" * 64
+        known = dict(current_by_id)
+        for record in pending:
+            if record.get("previous_record_hash") != previous_hash:
+                raise StoryRevisionLedgerError("story_revision_ledger_changed_during_staging")
+            for relation in ("parent_revision_id", "source_revision_id"):
+                reference = record.get(relation)
+                if reference is None:
+                    continue
+                parent = known.get(reference)
+                if parent is None:
+                    raise StoryRevisionLedgerIntegrityError("story_revision_lineage_reference_not_found")
+                if (
+                    parent.get("project_id") != normalized_project_id
+                    or parent.get("saga_id") != record.get("saga_id")
+                    or parent.get("story_id") != record.get("story_id")
+                ):
+                    raise StoryRevisionLedgerIntegrityError("story_revision_lineage_scope_mismatch")
+                if relation == "parent_revision_id" and parent.get("language") != record.get("language"):
+                    raise StoryRevisionLedgerIntegrityError("story_revision_parent_language_mismatch")
+            known[record["revision_id"]] = record
+            previous_hash = record["record_hash"]
+
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=ledger_path.name + ".", suffix=".tmp", dir=str(root)
+        )
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                for record in [*current, *pending]:
+                    handle.write(_canonical_json(record) + b"\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_name, ledger_path)
+            try:
+                directory_fd = os.open(str(root), os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            except (OSError, AttributeError):
+                pass
+        finally:
+            if os.path.exists(temporary_name):
+                os.unlink(temporary_name)
+
+        verified = _read_records(root)
+        verified_ids = {record["revision_id"] for record in verified}
+        if not {record["revision_id"] for record in pending}.issubset(verified_ids):
+            raise StoryRevisionLedgerIntegrityError("story_revision_batch_commit_verification_failed")
+
+    return [
+        {
+            "revision_id": record["revision_id"],
+            "content_sha256": record["content_sha256"],
+            "record_hash": record["record_hash"],
+            "created_at": record["created_at"],
+            "status": "draft_needs_review",
+        }
+        for record in pending
+    ]
 
 
 def get_story_revision(

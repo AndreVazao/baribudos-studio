@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
+import socket
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Dict, List
 from uuid import uuid4
@@ -18,7 +21,8 @@ from studio_core.services.ip_runtime_service import load_ip_runtime
 from studio_core.services.project_factory_engine import run_project_factory_engine
 from studio_core.services.saga_runtime_service import load_saga_runtime
 from studio_core.services.story_generation_engine import generate_canon_story
-from studio_core.services.story_revision_ledger_service import append_story_revision
+from studio_core.services.story_revision_ledger_service import append_story_revision, commit_staged_story_revisions
+from studio_core.services.project_write_lock_service import ProjectWriteLockBusy, project_write_lock
 from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
 
 PROJECTS_FILE = "data/projects.json"
@@ -175,7 +179,7 @@ def _persist_story_revisions(project: Dict[str, Any], story_variants: Dict[str, 
         }
         previous = revisions.get(language, {})
         revision = append_story_revision(
-            APP_CONFIG.storage_root,
+            resolve_storage_path(),
             story=snapshot,
             project_id=project_id,
             saga_id=saga_id,
@@ -304,12 +308,100 @@ def _prepare_staging_root(staging_root: Path, project_id: str) -> Path:
             shutil.copytree(source, target, dirs_exist_ok=True)
         else:
             target.mkdir(parents=True, exist_ok=True)
+    # The revision ledger is copied into staging and merged atomically only
+    # after project metadata and exports have reached their commit point.
+    live_ledger = storage_root / "story-revisions.jsonl"
+    if live_ledger.is_file():
+        shutil.copy2(live_ledger, staging_root / "story-revisions.jsonl")
     staged_exports = staging_root / "exports"
     staged_exports.mkdir(parents=True, exist_ok=True)
     existing_project_exports = resolve_storage_path("exports", project_id)
     if existing_project_exports.is_dir():
         shutil.copytree(existing_project_exports, staged_exports / project_id, dirs_exist_ok=True)
     return staging_root
+
+
+
+def _write_staging_manifest(
+    staging_root: Path,
+    *,
+    run_id: str,
+    project_id: str,
+    state: str,
+    error: str = "",
+) -> None:
+    manifest_path = staging_root / "run-manifest.json"
+    payload = {
+        "run_id": run_id,
+        "project_id": project_id,
+        "state": state,
+        "pid": os.getpid(),
+        "host": socket.gethostname(),
+        "created_at_epoch": time.time(),
+        "updated_at_epoch": time.time(),
+        "error": str(error)[:500],
+    }
+    if manifest_path.exists():
+        try:
+            previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(previous, dict):
+                payload["created_at_epoch"] = previous.get("created_at_epoch", payload["created_at_epoch"])
+        except (OSError, ValueError):
+            raise RuntimeError("production_staging_manifest_corrupt")
+    temporary = manifest_path.with_name(manifest_path.name + ".tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, sort_keys=True)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, manifest_path)
+
+
+def collect_abandoned_production_staging(
+    *,
+    min_age_seconds: float = 24 * 60 * 60,
+) -> List[str]:
+    """Remove only stale staging runs whose project lock is no longer held."""
+    staging_base = resolve_storage_path("temp", "production-staging")
+    if not staging_base.is_dir() or staging_base.is_symlink():
+        return []
+    removed: List[str] = []
+    now = time.time()
+    for candidate in sorted(staging_base.iterdir()):
+        if candidate.is_symlink() or not candidate.is_dir():
+            continue
+        try:
+            candidate.resolve().relative_to(staging_base.resolve())
+            manifest_path = candidate / "run-manifest.json"
+            if manifest_path.is_symlink() or not manifest_path.is_file():
+                continue
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if not isinstance(manifest, dict):
+                continue
+            run_id = str(manifest.get("run_id") or "")
+            project_id = str(manifest.get("project_id") or "").strip()
+            created_at = float(manifest.get("created_at_epoch") or 0)
+            if run_id != candidate.name or not project_id or created_at <= 0:
+                continue
+            if now - created_at < max(0.0, min_age_seconds):
+                continue
+            # The cross-process project lock is the sole liveness authority.
+            # Never signal a PID: os.kill(pid, 0) maps to TerminateProcess on Windows.
+            try:
+                with project_write_lock(project_id, timeout_seconds=0.01):
+                    # Re-read identity and age after acquiring the lock.
+                    current = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    if current.get("run_id") != run_id or current.get("project_id") != project_id:
+                        continue
+                    if time.time() - float(current.get("created_at_epoch") or 0) < max(0.0, min_age_seconds):
+                        continue
+                    candidate.resolve().relative_to(staging_base.resolve())
+                    shutil.rmtree(candidate)
+                    removed.append(run_id)
+            except (OSError, ValueError, ProjectWriteLockBusy):
+                continue
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+    return removed
 
 
 def _snapshot_staged_artifacts(staging_root: Path) -> Dict[str, str]:
@@ -406,8 +498,6 @@ def _rewrite_staged_paths(value: Any, staging_root: Path, storage_root: Path) ->
                     source = Path(item).resolve()
                     relative = source.relative_to(staging_root.resolve())
                     if relative.parts and relative.parts[0] == "exports":
-                        if len(relative.parts) > 1 and relative.parts[1] == "age-badges":
-                            continue
                         rewritten[key] = str((storage_root / relative).resolve())
                     else:
                         rewritten[key] = item
@@ -421,7 +511,7 @@ def _rewrite_staged_paths(value: Any, staging_root: Path, storage_root: Path) ->
     return value
 
 
-def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
+def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = payload or {}
     project = _get_project(project_id)
     if not project:
@@ -434,6 +524,9 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
     staging_root: Path | None = None
     baseline_artifacts: Dict[str, str] = {}
     committed: List[tuple[Path, Path | None]] = []
+    project_metadata_committed = False
+    production_run_recorded = False
+    revision_ledger_commit_state = "not_started"
 
     mode = str(payload.get("mode", "auto")).strip().lower()
     if mode not in {"auto", "manual"}:
@@ -445,6 +538,7 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
     try:
         staging_root = APP_CONFIG.storage_root.expanduser().resolve() / "temp" / "production-staging" / run_id
         _prepare_staging_root(staging_root, project_id)
+        _write_staging_manifest(staging_root, run_id=run_id, project_id=project_id, state="running")
         baseline_artifacts = _snapshot_staged_artifacts(staging_root)
         _append_log(logs, "Artefactos direcionados para staging isolado; outputs do projeto permanecem inalterados até ao commit final.")
         with storage_root_context(staging_root):
@@ -536,6 +630,7 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
             production=production_summary,
             story_revisions=result.get("story_revisions"),
         )
+        project_metadata_committed = True
         append_json_item(PRODUCTION_RUNS_FILE, {
             "id": run_id,
             "project_id": project_id,
@@ -545,12 +640,36 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
             "runtime_name": runtime.get("name", ""),
             "logs": logs,
             "artifact_commit": "committed" if committed else "no_project_artifacts_requested",
+            "revision_ledger_commit": "pending",
             "created_at": now_iso(),
         })
+        production_run_recorded = True
+        if staging_root:
+            revision_ledger_commit_state = "committing"
+            commit_staged_story_revisions(
+                APP_CONFIG.storage_root.expanduser().resolve(),
+                staging_root,
+                project_id=project_id,
+            )
+            revision_ledger_commit_state = "committed"
+        else:
+            revision_ledger_commit_state = "not_required"
+        try:
+            update_json_item(
+                PRODUCTION_RUNS_FILE,
+                run_id,
+                lambda current: {**current, "revision_ledger_commit": "committed", "updated_at": now_iso()},
+            )
+        except Exception as run_update_error:
+            # The project, exports and revision ledger are already committed.
+            # Do not roll them back and create a phantom revision because a
+            # secondary run-index status update failed.
+            _append_log(logs, f"Ledger commit concluído; atualização do índice de runs pendente: {run_update_error}", level="warning")
         for _, backup in committed:
             if backup and backup.exists():
                 shutil.rmtree(backup, ignore_errors=True)
         if staging_root.exists():
+            _write_staging_manifest(staging_root, run_id=run_id, project_id=project_id, state="completed")
             shutil.rmtree(staging_root, ignore_errors=True)
         return {
             "ok": True,
@@ -575,15 +694,25 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
                 _append_log(logs, "Commit revertido; os outputs anteriores foram restaurados.", level="warning")
             except Exception as rollback_error:
                 _append_log(logs, f"Falha no rollback dos outputs: {rollback_error}", level="error")
+        if project_metadata_committed:
+            try:
+                update_json_item(PROJECTS_FILE, project_id, lambda _current: dict(project))
+                _append_log(logs, "Metadados do projeto restaurados após falha no commit transacional.", level="warning")
+            except Exception as metadata_rollback_error:
+                _append_log(logs, f"Falha ao restaurar metadados do projeto: {metadata_rollback_error}", level="error")
         partial_artifacts = _staged_artifacts(staging_root, baseline_artifacts) if staging_root and staging_root.exists() else []
         state = "failed"
         _append_log(logs, f"Falha no pipeline: {exc}", level="error")
         cleanup_ok = True
         if staging_root and staging_root.exists():
             try:
+                _write_staging_manifest(
+                    staging_root, run_id=run_id, project_id=project_id, state="failed", error=str(exc)
+                )
                 shutil.rmtree(staging_root)
-            except OSError:
+            except Exception as cleanup_error:
                 cleanup_ok = False
+                _append_log(logs, f"Staging retido para recolha posterior: {cleanup_error}", level="warning")
         for item in partial_artifacts:
             item["disposition"] = "discarded_after_failure" if cleanup_ok else "retained_in_staging"
         _append_log(
@@ -601,9 +730,25 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
             "logs": logs,
             "partial_artifacts": partial_artifacts,
             "staging_cleanup_ok": cleanup_ok,
+            "revision_ledger_commit": "commit_outcome_uncertain" if revision_ledger_commit_state == "committing" else ("failed_or_not_committed" if revision_ledger_commit_state == "not_started" else revision_ledger_commit_state),
             "created_at": now_iso(),
         }
-        append_json_item(PRODUCTION_RUNS_FILE, failure_record)
+        if production_run_recorded:
+            update_json_item(
+                PRODUCTION_RUNS_FILE,
+                run_id,
+                lambda current: {
+                    **current,
+                    "state": "failed",
+                    "logs": logs,
+                    "partial_artifacts": partial_artifacts,
+                    "staging_cleanup_ok": cleanup_ok,
+                    "revision_ledger_commit": "commit_outcome_uncertain" if revision_ledger_commit_state == "committing" else ("failed_or_not_committed" if revision_ledger_commit_state == "not_started" else revision_ledger_commit_state),
+                    "updated_at": now_iso(),
+                },
+            )
+        else:
+            append_json_item(PRODUCTION_RUNS_FILE, failure_record)
         update_json_item(
             PROJECTS_FILE,
             project_id,
@@ -624,6 +769,19 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
             },
         )
         raise
+
+
+
+def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """Serialize every production transaction for this project across processes."""
+    normalized_project_id = str(project_id or "").strip()
+    if not normalized_project_id:
+        raise ValueError("project_id_required_for_production")
+    collect_abandoned_production_staging()
+    with project_write_lock(normalized_project_id):
+        # The project snapshot is intentionally loaded only after acquiring the lock.
+        return _run_production_pipeline_locked(normalized_project_id, payload)
+
 
 
 def list_production_runs() -> List[Dict[str, Any]]:

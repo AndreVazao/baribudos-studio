@@ -10,6 +10,7 @@ from studio_core.core.models import now_iso
 from studio_core.core.storage import update_json_item
 from studio_core.services.auth_principal import AuthenticatedPrincipal
 from studio_core.services.project_route_auth import require_project_form_access
+from studio_core.services.project_write_lock_service import project_write_lock_dependency
 
 router = APIRouter(prefix="/illustrations", tags=["illustrations"])
 PROJECTS_FILE = "data/projects.json"
@@ -20,7 +21,7 @@ def _safe_name(value: str) -> str:
     return "".join(ch.lower() if ch.isalnum() or ch in {".", "_", "-"} else "_" for ch in str(value or "").strip())
 
 
-@router.post("/upload")
+@router.post("/upload", dependencies=[Depends(project_write_lock_dependency)])
 async def upload_illustration(
     saga_id: str = Form(...),
     project_id: str = Form(...),

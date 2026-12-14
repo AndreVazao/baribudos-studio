@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from studio_core.services.project_write_lock_service import project_write_lock_path_dependency
 from fastapi import APIRouter, Depends, HTTPException
 
 from studio_core.core.config import APP_CONFIG
@@ -31,7 +32,7 @@ def _get_project(project_id: str) -> dict | None:
     )
 
 
-@router.post("/{project_id}/{language}")
+@router.post("/{project_id}/{language}", dependencies=[Depends(project_write_lock_path_dependency)])
 def decide_story_revision(
     project_id: str,
     language: str,

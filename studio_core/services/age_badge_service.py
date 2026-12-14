@@ -123,6 +123,7 @@ def generate_age_badge(
     age_range: str,
     language: str = "pt-PT",
     output_name: str | None = None,
+    project_id: str | None = None,
 ) -> Dict[str, Any]:
     runtime = load_ip_runtime(saga_id)
     palette = runtime.get("palette", {}) or {}
@@ -165,7 +166,13 @@ def generate_age_badge(
 
     _draw_star(draw, 360, 565, 26, gold)
 
-    output_dir = resolve_storage_path("exports", "age-badges", saga_id, language)
+    safe_project_id = str(project_id or "").strip()
+    if safe_project_id and any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for ch in safe_project_id):
+        raise ValueError("age_badge_project_id_invalid")
+    output_dir = (
+        resolve_storage_path("exports", safe_project_id, "age-badges", saga_id, language)
+        if safe_project_id else resolve_storage_path("exports", "age-badges", saga_id, language)
+    )
     output_dir.mkdir(parents=True, exist_ok=True)
 
     file_name = output_name or f"{_safe_name(saga_id)}_{_safe_name(age_range)}_{_safe_name(language)}.png"
