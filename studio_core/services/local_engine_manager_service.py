@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any, Dict
 
 from studio_core.core.models import now_iso
@@ -53,11 +54,23 @@ def _check_http(url: str) -> bool:
 def _provider_runtime_url(provider: str, status: Dict[str, Any]) -> str:
     providers = _safe_dict(status.get("providers", {}))
 
-    if provider == "automatic1111":
-        return _safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url", "http://127.0.0.1:7860"))
-    if provider == "stable_diffusion":
-        return _safe_text(_safe_dict(providers.get("comfyui", {})).get("api_url", "http://127.0.0.1:8188"))
-    return ""
+    expected_port = {"automatic1111": 7860, "stable_diffusion": 8188}.get(provider)
+    if expected_port is None:
+        return ""
+    entry = "automatic1111" if provider == "automatic1111" else "comfyui"
+    raw_url = _safe_text(_safe_dict(providers.get(entry, {})).get("api_url", f"http://127.0.0.1:{expected_port}"))
+    try:
+        parsed = urlsplit(raw_url)
+        if (
+            parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"}
+            or parsed.port != expected_port or parsed.username is not None
+            or parsed.password is not None or parsed.path not in {"", "/"}
+            or parsed.query or parsed.fragment
+        ):
+            return ""
+    except ValueError:
+        return ""
+    return raw_url
 
 
 def _provider_health_path(provider: str) -> str:
