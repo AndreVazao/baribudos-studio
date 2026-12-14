@@ -246,6 +246,48 @@ class ProductionAtomicityTests(unittest.TestCase):
             )
             self.assertEqual(verify_story_revision_ledger(live)["record_count"], 1)
 
+
+    def test_pipeline_revision_is_staged_and_not_visible_until_commit(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            staged = root / "temp" / "stage"
+            staged.mkdir(parents=True)
+            project = {"id": "project-revision", "saga_slug": "baribudos", "story_revisions": {}}
+            story = {"title": "Uma história", "pages": [{"text": "Conteúdo"}]}
+            with patch.object(pipeline.APP_CONFIG, "storage_root", root):
+                with storage_root_context(staged):
+                    revisions = pipeline._persist_story_revisions(project, {"pt-PT": story})
+                self.assertEqual(verify_story_revision_ledger(root)["record_count"], 0)
+                self.assertEqual(verify_story_revision_ledger(staged)["record_count"], 1)
+                pipeline.commit_staged_story_revisions(root, staged, project_id="project-revision")
+                self.assertEqual(verify_story_revision_ledger(root)["record_count"], 1)
+                self.assertEqual(
+                    verify_story_revision_ledger(root)["revision_ids"],
+                    [revisions["pt-PT"]["revision_id"]],
+                )
+
+    def test_staged_revision_commit_refuses_a_live_ledger_changed_mid_run(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            live = root / "live"
+            staged = root / "staged"
+            live.mkdir()
+            staged.mkdir()
+            append_story_revision(
+                staged, story={"title": "Staged"}, project_id="project-staged",
+                saga_id="baribudos", story_id="project-staged:pt-PT", language="pt-PT",
+                prompt_version="v1", provider="test", model="test",
+            )
+            append_story_revision(
+                live, story={"title": "Concurrent"}, project_id="other-project",
+                saga_id="baribudos", story_id="other-project:pt-PT", language="pt-PT",
+                prompt_version="v1", provider="test", model="test",
+            )
+            with self.assertRaisesRegex(RuntimeError, "story_revision_ledger_changed_during_staging"):
+                commit_staged_story_revisions(live, staged, project_id="project-staged")
+            self.assertEqual(verify_story_revision_ledger(live)["record_count"], 1)
+
+
     def test_age_badge_is_committed_inside_project_exports(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
