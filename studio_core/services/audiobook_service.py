@@ -6,6 +6,7 @@ import subprocess
 import urllib.request
 import wave
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any, Dict, List, Tuple
 from uuid import uuid4
 
@@ -48,9 +49,24 @@ def _resolve_default_provider(requested_provider: str = "") -> str:
 
 
 def _provider_api_url(provider: str) -> str:
+    expected_port = {"coqui_tts": 8020, "xtts": 8030}.get(provider)
+    if expected_port is None:
+        return ""
     status = _load_local_audio_status()
     providers = _safe_dict(status.get("providers", {}))
-    return _safe_text(_safe_dict(providers.get(provider, {})).get("api_url", ""))
+    raw_url = _safe_text(_safe_dict(providers.get(provider, {})).get("api_url", ""))
+    try:
+        parsed = urlsplit(raw_url)
+        if (
+            parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"}
+            or parsed.port != expected_port or parsed.username is not None
+            or parsed.password is not None or parsed.path not in {"", "/"}
+            or parsed.query or parsed.fragment
+        ):
+            return ""
+    except ValueError:
+        return ""
+    return raw_url
 
 
 def _espeak_voice_for_language(language: str) -> str:
