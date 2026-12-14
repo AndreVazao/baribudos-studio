@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from studio_core.services import local_audio_installer_service as audio_installe
 from studio_core.services import publication_package_service as packages
 from studio_core.services import age_badge_service as badges
 from studio_core.services.story_revision_ledger_service import append_story_revision, commit_staged_story_revisions, verify_story_revision_ledger
+from studio_core.services.project_write_lock_service import project_write_lock
 from studio_core.core.config import resolve_storage_path, storage_root_context
 
 
@@ -381,9 +383,25 @@ class ProductionAtomicityTests(unittest.TestCase):
             (active / "run-manifest.json").write_text(json.dumps(active_manifest), encoding="utf-8")
             (abandoned / "run-manifest.json").write_text(json.dumps(abandoned_manifest), encoding="utf-8")
 
-            with patch.object(APP_CONFIG, "storage_root", root):
-                removed = pipeline.collect_abandoned_production_staging(min_age_seconds=60)
+            active_lock_acquired = threading.Event()
+            release_active_lock = threading.Event()
 
+            def hold_active_project_lock():
+                with project_write_lock("project-active"):
+                    active_lock_acquired.set()
+                    release_active_lock.wait(timeout=3)
+
+            with patch.object(APP_CONFIG, "storage_root", root):
+                worker = threading.Thread(target=hold_active_project_lock)
+                worker.start()
+                self.assertTrue(active_lock_acquired.wait(timeout=1))
+                try:
+                    removed = pipeline.collect_abandoned_production_staging(min_age_seconds=60)
+                finally:
+                    release_active_lock.set()
+                    worker.join(timeout=3)
+
+            self.assertFalse(worker.is_alive())
             self.assertEqual(removed, ["abandoned-run"])
             self.assertTrue(active.exists())
             self.assertFalse(abandoned.exists())
