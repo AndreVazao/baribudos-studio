@@ -283,22 +283,22 @@ class VerifiedArtifactTests(unittest.TestCase):
 
 
     def test_template_flag_tampering_is_rejected_by_website_policy(self) -> None:
-        project = {"id": "p", "ready_for_publish": True, "publication_package": {"ready_for_publish": True}, "publication_package_frozen_at": "old-freeze"}
-        with patch.object(policy, "build_publication_package", return_value={"ready_for_publish": False}), patch.object(policy, "validate_project_website_contract", return_value={"required_ok": True, "status": "green"}):
+        project = {"id": "p", "saga_slug": "baribudos", "language": "pt-PT", "ready_for_publish": True, "publication_package": {"ready_for_publish": True}, "publication_package_frozen_at": "old-freeze", "story": {"generation_engine": "deterministic_template_fallback", "generation_provider": "deterministic_prototype", "generation_model": "template-v1", "generation_status": "prototype_needs_editorial_review", "approved": True, "approval_state": "approved", "editorial_status": "approved"}}
+        with patch.object(policy, "build_publication_package", side_effect=self._build_package), patch.object(policy, "validate_project_website_contract", return_value={"required_ok": True, "status": "green"}):
             result = policy.evaluate_project_publication_policy(project)
         self.assertFalse(result["eligible_for_website_publish"])
         self.assertIn("derived_publication_readiness_false", result["reasons"])
 
     def test_template_flag_tampering_is_rejected_by_freeze(self) -> None:
-        project = {"id": "p", "ready_for_publish": True, "story": {"generation_engine": "deterministic_template_fallback"}}
-        with patch.object(freeze, "_load_project", return_value=project), patch.object(freeze, "build_publication_package", return_value={"ready_for_publish": False}):
+        project = {"id": "p", "saga_slug": "baribudos", "language": "pt-PT", "ready_for_publish": True, "story": {"generation_engine": "deterministic_template_fallback", "generation_provider": "deterministic_prototype", "generation_model": "template-v1", "generation_status": "prototype_needs_editorial_review", "approved": True, "approval_state": "approved", "editorial_status": "approved"}}
+        with patch.object(freeze, "_load_project", return_value=project), patch.object(freeze, "build_publication_package", side_effect=self._build_package):
             with self.assertRaisesRegex(ValueError, "derived_publication_readiness_false"):
                 freeze.freeze_publication_package_operationally("p")
 
     def test_template_flag_tampering_is_rejected_by_website_envelope(self) -> None:
-        project = {"id": "p", "ready_for_publish": True, "publication_package": {"ready_for_publish": True}, "publication_package_frozen_at": "old-freeze"}
+        project = {"id": "p", "saga_slug": "baribudos", "language": "pt-PT", "ready_for_publish": True, "publication_package": {"ready_for_publish": True}, "publication_package_frozen_at": "old-freeze", "story": {"generation_engine": "deterministic_template_fallback", "generation_provider": "deterministic_prototype", "generation_model": "template-v1", "generation_status": "prototype_needs_editorial_review", "approved": True, "approval_state": "approved", "editorial_status": "approved"}}
         allowed_policy = {"eligible_for_website_publish": True, "reasons": []}
-        with patch.object(website, "_load_project", return_value=project), patch.object(website, "evaluate_project_publication_policy", return_value=allowed_policy), patch.object(website, "build_publication_package", return_value={"ready_for_publish": False}):
+        with patch.object(website, "_load_project", return_value=project), patch.object(website, "evaluate_project_publication_policy", return_value=allowed_policy), patch.object(website, "build_publication_package", side_effect=self._build_package):
             with self.assertRaisesRegex(ValueError, "derived_publication_readiness_false"):
                 website.build_publish_envelope("p")
 
