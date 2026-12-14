@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import mimetypes
+from contextlib import nullcontext
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -207,46 +208,43 @@ def get_registered_asset_file(
         raise HTTPException(status_code=404, detail="Asset não encontrado.")
 
     project_id = str(asset.get("project_id") or "").strip()
-    lock = project_write_lock(project_id) if project_id else None
-    if lock is not None:
-        lock.__enter__()
+    lock_context = project_write_lock(project_id) if project_id else nullcontext()
     try:
-        _assert_asset_access(asset, principal)
-        relative_path = str(asset.get("storage_path", "")).strip()
-    allowed_extensions = {
-        ".avif", ".docx", ".epub", ".gif", ".jpeg", ".jpg", ".m4a", ".md", ".mp3",
-        ".mp4", ".ogg", ".pdf", ".png", ".txt", ".wav", ".webm", ".webp",
-    }
-    extension = Path(relative_path).suffix.lower()
-    if extension not in allowed_extensions:
-        raise HTTPException(status_code=404, detail="Asset não encontrado.")
+        with lock_context:
+            _assert_asset_access(asset, principal)
+            relative_path = str(asset.get("storage_path", "")).strip()
+            allowed_extensions = {
+                ".avif", ".docx", ".epub", ".gif", ".jpeg", ".jpg", ".m4a", ".md", ".mp3",
+                ".mp4", ".ogg", ".pdf", ".png", ".txt", ".wav", ".webm", ".webp",
+            }
+            extension = Path(relative_path).suffix.lower()
+            if extension not in allowed_extensions:
+                raise HTTPException(status_code=404, detail="Asset não encontrado.")
 
-    filename = str(asset.get("original_filename") or Path(relative_path).name)
-    media_type = {
-        ".txt": "text/plain",
-        ".md": "text/markdown",
-        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    }.get(extension) or mimetypes.guess_type(filename)[0] or "application/octet-stream"
-    safe_name = "".join(char for char in filename if char.isalnum() or char in "._-") or "asset"
-    inline = media_type.startswith(("image/", "audio/", "video/"))
-    disposition = "inline" if inline else "attachment"
-        # The response helper opens and pins the file descriptor synchronously.
-        return secure_storage_file_response(
-            relative_path,
-            media_type=media_type,
-            storage_root=APP_CONFIG.storage_root,
-            range_header=request.headers.get("range"),
-            headers={
-                "Cache-Control": "private, no-store",
-                "X-Content-Type-Options": "nosniff",
-                "Content-Disposition": f'{disposition}; filename="{safe_name}"',
-            },
-        )
+            filename = str(asset.get("original_filename") or Path(relative_path).name)
+            media_type = {
+                ".txt": "text/plain",
+                ".md": "text/markdown",
+                ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            }.get(extension) or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+            safe_name = "".join(char for char in filename if char.isalnum() or char in "._-") or "asset"
+            inline = media_type.startswith(("image/", "audio/", "video/"))
+            disposition = "inline" if inline else "attachment"
+            # The response helper opens and pins the file descriptor synchronously.
+            return secure_storage_file_response(
+                relative_path,
+                media_type=media_type,
+                storage_root=APP_CONFIG.storage_root,
+                range_header=request.headers.get("range"),
+                headers={
+                    "Cache-Control": "private, no-store",
+                    "X-Content-Type-Options": "nosniff",
+                    "Content-Disposition": f'{disposition}; filename="{safe_name}"',
+                },
+            )
     except ProjectWriteLockBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    finally:
-        if lock is not None:
-            lock.__exit__(None, None, None)
+
 
 @router.post("/register")
 def register_asset_record(payload: dict, principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor"))) -> dict:
