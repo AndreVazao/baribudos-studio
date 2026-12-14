@@ -315,11 +315,13 @@ def synthesize(payload: SynthesizePayload, authorization: str | None = Header(de
 def _xtts_server_py() -> str:
     return """from __future__ import annotations
 
+import hmac
 import os
+import stat
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 try:
