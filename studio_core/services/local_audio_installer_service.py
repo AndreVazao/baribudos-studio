@@ -245,7 +245,6 @@ _ENGINE_MODEL = None
 class SynthesizePayload(BaseModel):
     text: str
     language: str = "en"
-    output_path: str = ""
 
 
 def get_engine():
@@ -335,7 +334,7 @@ def safe_voice_path(raw_path: str) -> Path:
     for component in relative.parts:
         current = current / component
         metadata = current.lstat()
-        if stat.S_ISLNK(metadata.st_mode) or int(getattr(metadata, "st_file_attributes", 0)) & 0x400:
+        if stat.S_ISLNK(metadata.st_mode) or int(getattr(metadata, "st_file_attributes", 0)) & 0x400 or int(getattr(metadata, "st_nlink", 1)) > 1:
             raise HTTPException(status_code=400, detail="speaker_wav cannot traverse links or reparse points.")
     resolved = current.resolve(strict=True)
     resolved.relative_to(root)
