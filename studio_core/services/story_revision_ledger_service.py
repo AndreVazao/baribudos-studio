@@ -416,7 +416,7 @@ def commit_staged_story_revisions(
         try:
             with os.fdopen(descriptor, "wb") as handle:
                 for record in [*current, *committed]:
-                    handle.write(_canonical_json(record) + b"\\n")
+                    handle.write(_canonical_json(record) + b"\n")
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary_name, ledger_path)
