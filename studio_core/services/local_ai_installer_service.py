@@ -87,12 +87,12 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not exist "{comfy}" (
+if not exist "{comfy}\\.git" (
   echo Cloning ComfyUI...
   git clone https://github.com/comfyanonymous/ComfyUI.git "{comfy}"
 )
 
-if not exist "{a1111}" (
+if not exist "{a1111}\\.git" (
   echo Cloning Automatic1111...
   git clone https://github.com/AUTOMATIC1111/stable-diffusion-webui.git "{a1111}"
 )
@@ -169,11 +169,11 @@ echo "[Baribudos Studio] Local AI setup started..."
 command -v git >/dev/null 2>&1 || {{ echo "Git nao encontrado"; exit 1; }}
 command -v python3 >/dev/null 2>&1 || {{ echo "Python3 nao encontrado"; exit 1; }}
 
-if [ ! -d "{comfy}" ]; then
+if [ ! -d "{comfy}/.git" ]; then
   git clone https://github.com/comfyanonymous/ComfyUI.git "{comfy}"
 fi
 
-if [ ! -d "{a1111}" ]; then
+if [ ! -d "{a1111}/.git" ]; then
   git clone https://github.com/AUTOMATIC1111/stable-diffusion-webui.git "{a1111}"
 fi
 
