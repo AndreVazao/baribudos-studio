@@ -93,7 +93,7 @@ class UserPatch(BaseModel):
 
 
 class UserPinPatch(BaseModel):
-    pin: str = Field(min_length=1, max_length=20)
+    pin: str = Field(min_length=8, max_length=20)
 
 
 class User(BaseModel):
