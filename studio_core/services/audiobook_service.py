@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 from uuid import uuid4
 
-from studio_core.core.config import resolve_storage_path
+from studio_core.core.config import APP_CONFIG, resolve_storage_path
 from studio_core.core.storage import read_json
 from studio_core.services.local_audio_engine_manager_service import ensure_audio_provider_running
 from studio_core.services.voice_library_service import get_voice_sample
@@ -78,16 +78,20 @@ def _espeak_command() -> str:
     return ""
 
 
+def _validate_system_tts_runtime() -> str:
+    if str(APP_CONFIG.environment or "development").strip().lower() not in {"development", "dev", "test", "testing"}:
+        raise RuntimeError("system_tts_development_fallback_only: espeak/espeak-ng nunca é voz final de produção")
+    command = _espeak_command()
+    if not command:
+        raise RuntimeError("tts_runtime_dependency_missing: instalar espeak-ng (fallback de desenvolvimento)")
+    return command
+
+
 def _synthesize_system_tts(text: str, output_path: Path, language: str) -> Dict[str, Any]:
     text = _safe_text(text)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    command = _espeak_command()
-    if not command:
-        raise RuntimeError(
-            "Nenhum motor TTS local está disponível (espeak/espeak-ng). "
-            "O audiobook não pode ser declarado concluído com áudio silencioso."
-        )
+    command = _validate_system_tts_runtime()
 
     try:
         subprocess.run(
@@ -334,19 +338,20 @@ def build_audiobook(
     speaker_wav = _safe_text(payload.get("speaker_wav", ""))
     audio_cast = _safe_dict(payload.get("audio_cast", {}))
 
-    output_dir = resolve_storage_path("exports", project_id, "audiobooks")
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     outputs: Dict[str, Any] = {}
     voice_map = _build_voice_map(audio_cast)
 
     for language, raw_story in story_variants.items():
         story = _safe_dict(raw_story)
         provider = _resolve_default_provider(requested_provider)
+        if provider == "system_tts":
+            _validate_system_tts_runtime()
 
         if provider in {"coqui_tts", "xtts"}:
             ensure_audio_provider_running(provider)
 
+        output_dir = resolve_storage_path("exports", project_id, "audiobooks")
+        output_dir.mkdir(parents=True, exist_ok=True)
         language_safe = _safe_name(language)
         base_name = f"{_safe_name(project_title)}_{language_safe}"
 
@@ -420,6 +425,8 @@ def build_audiobook(
             "engine": f"{'+'.join(sorted(providers_used))}-runtime",
             "speaker_wav": speaker_wav if "xtts" in providers_used else "",
             "multi_voice": bool(audio_cast),
+            "voice_quality_class": "development_fallback" if "system_tts" in providers_used else "provider_output_unverified",
+            "final_voice_eligible": False if "system_tts" in providers_used else None,
         }
 
     return outputs

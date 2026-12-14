@@ -15,7 +15,8 @@ def main() -> int:
     checks = {
         "python": True,
         "ffmpeg": check_command("ffmpeg"),
-        "espeak": check_command("espeak") or check_command("espeak-ng"),
+        "ffprobe": check_command("ffprobe"),
+        "espeak-ng (fallback de desenvolvimento)": check_command("espeak-ng") or check_command("espeak"),
         "node": check_command("node"),
         "npm": check_command("npm"),
     }

@@ -14,7 +14,7 @@ class AudiobookFallbackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             output_path = Path(temp_dir) / "segment.wav"
             with patch.object(audiobook, "_espeak_command", return_value=""):
-                with self.assertRaisesRegex(RuntimeError, "Nenhum motor TTS local"):
+                with self.assertRaisesRegex(RuntimeError, "tts_runtime_dependency_missing.*espeak-ng"):
                     audiobook._synthesize_system_tts(
                         "Uma história para testar.",
                         output_path,
@@ -28,7 +28,7 @@ class AudiobookFallbackTests(unittest.TestCase):
             with patch.object(audiobook, "resolve_storage_path", side_effect=lambda *parts: Path(temp_dir).joinpath(*parts)):
                 with patch.object(audiobook, "_resolve_default_provider", return_value="system_tts"):
                     with patch.object(audiobook, "_espeak_command", return_value=""):
-                        with self.assertRaisesRegex(RuntimeError, "Falha no TTS do segmento"):
+                        with self.assertRaisesRegex(RuntimeError, "tts_runtime_dependency_missing.*espeak-ng"):
                             audiobook.build_audiobook(
                                 {
                                     "pt-PT": {

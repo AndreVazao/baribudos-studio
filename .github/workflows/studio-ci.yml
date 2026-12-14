@@ -107,7 +107,7 @@ jobs:
       - name: Install system media tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y espeak-ng ffmpeg
+          xargs -a deploy/system-packages.txt sudo apt-get install -y
 
       - name: Install backend dependencies
         run: |

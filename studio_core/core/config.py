@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import platform
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from typing import Dict
@@ -52,10 +54,23 @@ class AppConfig:
 
 
 APP_CONFIG = AppConfig()
+_STORAGE_ROOT_OVERRIDE: ContextVar[Path | None] = ContextVar("baribudos_storage_root_override", default=None)
+
+
+@contextmanager
+def storage_root_context(root: str | os.PathLike[str]):
+    """Use an isolated storage root in the current async/thread context."""
+    resolved = Path(root).expanduser().resolve()
+    token = _STORAGE_ROOT_OVERRIDE.set(resolved)
+    try:
+        yield resolved
+    finally:
+        _STORAGE_ROOT_OVERRIDE.reset(token)
 
 
 def resolve_storage_path(*parts: str) -> Path:
-    root = APP_CONFIG.storage_root.expanduser().resolve()
+    override = _STORAGE_ROOT_OVERRIDE.get()
+    root = (override or APP_CONFIG.storage_root).expanduser().resolve()
     clean_parts = []
     for part in parts:
         raw_part = str(part).strip()
