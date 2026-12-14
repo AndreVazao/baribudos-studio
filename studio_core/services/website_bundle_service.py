@@ -67,35 +67,58 @@ def _validate_referenced_project_readiness(group: Dict[str, Any]) -> None:
     projects = read_json("data/projects.json", [])
     if not isinstance(projects, list):
         projects = []
-    projects_by_id: Dict[str, Dict[str, Any]] = {}
+
+    # Every public identifier must resolve unambiguously. Never let iteration order
+    # decide which project wins an ID collision.
+    projects_by_reference: Dict[str, Dict[str, Any]] = {}
     for project in projects:
         if not isinstance(project, dict):
             continue
         commercial = project.get("commercial") if isinstance(project.get("commercial"), dict) else {}
         identifiers = {
             _normalize_text(project.get("id")),
+            _normalize_text(project.get("slug")),
             _normalize_text(project.get("product_id")),
             _normalize_text(project.get("website_product_id")),
             _normalize_text(commercial.get("product_id")),
             _normalize_text(commercial.get("website_product_id")),
-        }
-        for identifier in identifiers - {""}:
-            projects_by_id[identifier] = project
+        } - {""}
+        for identifier in identifiers:
+            existing = projects_by_reference.get(identifier)
+            if existing is not None and existing is not project:
+                raise ValueError("bundle_project_reference_collision:" + identifier)
+            projects_by_reference[identifier] = project
+
+    reference_fields = ("project_id", "source_project_id", "product_id", "slug")
     for index, item in enumerate(_safe_list(group.get("items"))):
         if not isinstance(item, dict):
-            continue
-        project_id = _normalize_text(item.get("project_id") or item.get("source_project_id"))
-        product_id = _normalize_text(item.get("product_id"))
-        project = projects_by_id.get(project_id) if project_id else None
-        if project is None and product_id:
-            project = projects_by_id.get(product_id)
-        if project is None:
-            if project_id or _normalize_text(item.get("source_project_id")) or _normalize_text(item.get("type")).lower() == "project":
-                raise ValueError(f"bundle_project_reference_missing:{project_id or product_id}:{index}")
-            continue
+            raise ValueError("bundle_item_invalid:" + str(index))
+
+        references = [
+            (field, _normalize_text(item.get(field)))
+            for field in reference_fields
+            if _normalize_text(item.get(field))
+        ]
+        if not references:
+            raise ValueError("bundle_project_reference_missing:no_verifiable_reference:" + str(index))
+
+        resolved_projects: Dict[str, Dict[str, Any]] = {}
+        for field, identifier in references:
+            project = projects_by_reference.get(identifier)
+            if project is None:
+                raise ValueError("bundle_project_reference_missing:" + field + ":" + identifier + ":" + str(index))
+            canonical_id = _normalize_text(project.get("id"))
+            if not canonical_id:
+                raise ValueError("bundle_project_identity_missing:" + field + ":" + identifier + ":" + str(index))
+            resolved_projects[canonical_id] = project
+
+        if len(resolved_projects) != 1:
+            raise ValueError("bundle_project_reference_mismatch:" + str(index))
+
+        project = next(iter(resolved_projects.values()))
         package = build_publication_package(project)
         if not isinstance(package, dict) or package.get("ready_for_publish") is not True:
-            raise ValueError(f"bundle_project_not_publishable:{project.get('id')}:{index}")
+            raise ValueError("bundle_project_not_publishable:" + _normalize_text(project.get("id")) + ":" + str(index))
 
 
 def publish_commerce_group_to_website(group_id: str) -> Dict[str, Any]:
