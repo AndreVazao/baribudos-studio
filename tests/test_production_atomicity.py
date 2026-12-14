@@ -108,9 +108,9 @@ class ProductionAtomicityTests(unittest.TestCase):
     def test_bundle_rejects_referenced_project_without_current_readiness(self) -> None:
         group = {
             "id": "bundle-1",
-            "items": [{"product_id": "project-not-ready", "type": "ebook"}],
+            "items": [{"product_id": "website-product-not-ready", "type": "ebook"}],
         }
-        project = {"id": "project-not-ready", "language": "pt-PT", "ready_for_publish": True}
+        project = {"id": "project-not-ready", "commercial": {"website_product_id": "website-product-not-ready"}, "language": "pt-PT", "ready_for_publish": True}
         with patch.object(bundles, "_load_group", return_value=group), \
              patch.object(bundles, "read_json", return_value=[project]), \
              patch.object(bundles, "build_publication_package", return_value={"ready_for_publish": False}), \
