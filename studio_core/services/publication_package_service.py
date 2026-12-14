@@ -1,6 +1,21 @@
 from __future__ import annotations
 
+from pathlib import Path
+import hashlib
+import json
+import math
+import shutil
+import subprocess
+import zipfile
+import xml.etree.ElementTree as ET
 from typing import Any, Dict, List
+
+from PIL import Image
+
+from studio_core.core.config import APP_CONFIG
+from studio_core.services.story_approval_ledger_service import is_story_revision_approved
+from studio_core.services.story_intake_ledger_service import _read_records as _read_intake_records
+from studio_core.services.story_revision_ledger_service import _append_lock, get_story_revision
 
 from studio_core.core.models import now_iso
 from studio_core.services.asset_registry_service import get_assets
@@ -12,7 +27,7 @@ from studio_core.services.voice_profile_service import get_voice_profile
 REQUIRED_COMMERCIAL_FIELDS = ["internal_code", "price", "currency", "commercial_status"]
 RECOMMENDED_COMMERCIAL_FIELDS = ["isbn", "asin", "subtitle", "blurb"]
 REQUIRED_OUTPUT_GROUPS = ["covers", "epub"]
-OPTIONAL_OUTPUT_GROUPS = ["audiobook", "video", "guide"]
+OPTIONAL_OUTPUT_GROUPS = ["audiobook", "video"]
 
 
 def _normalize_str(value: Any) -> str:
@@ -126,28 +141,224 @@ def _check_recommended_fields(commercial: Dict[str, Any]) -> List[Dict[str, Any]
     return [{"field": field, "required": False, "ok": _has_value(commercial.get(field)), "value": commercial.get(field)} for field in RECOMMENDED_COMMERCIAL_FIELDS]
 
 
-def _extract_output_presence(outputs: Dict[str, Any]) -> Dict[str, Any]:
+def _validate_artifact(file_path: Any, artifact_kind: str = "file") -> Dict[str, Any]:
+    raw_path = _normalize_str(file_path)
+    result: Dict[str, Any] = {
+        "ok": False,
+        "path": raw_path,
+        "kind": artifact_kind,
+        "size_bytes": 0,
+        "sha256": "",
+        "error": "",
+    }
+    if not raw_path:
+        result["error"] = "artifact_path_missing"
+        return result
+
+    try:
+        candidate = Path(raw_path).expanduser()
+        if not candidate.is_absolute():
+            candidate = APP_CONFIG.storage_root / candidate
+        root = Path(APP_CONFIG.storage_root).expanduser().resolve()
+        resolved = candidate.resolve(strict=True)
+        try:
+            resolved.relative_to(root)
+        except ValueError:
+            result["error"] = "artifact_outside_private_storage"
+            return result
+
+        cursor = candidate
+        while cursor != cursor.parent:
+            if cursor.is_symlink():
+                result["error"] = "artifact_symlink_not_allowed"
+                return result
+            if cursor == root:
+                break
+            cursor = cursor.parent
+
+        if not resolved.is_file():
+            result["error"] = "artifact_not_regular_file"
+            return result
+        size = resolved.stat().st_size
+        if size <= 0:
+            result["error"] = "artifact_empty"
+            return result
+
+        digest = hashlib.sha256()
+        with resolved.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+
+        if artifact_kind == "cover":
+            with Image.open(resolved) as image:
+                image.verify()
+        elif artifact_kind in {"audiobook", "video"}:
+            ffprobe = shutil.which("ffprobe")
+            if not ffprobe:
+                raise ValueError("media_probe_unavailable")
+            probe = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", str(resolved)], capture_output=True, text=True, timeout=30, check=False)
+            if probe.returncode != 0:
+                raise ValueError("media_decode_failed")
+            metadata = json.loads(probe.stdout or "{}")
+            duration = float(_safe_dict(metadata.get("format")).get("duration") or 0)
+            streams = _safe_list(metadata.get("streams"))
+            required_stream = "audio" if artifact_kind == "audiobook" else "video"
+            if not math.isfinite(duration) or duration <= 0 or not any(_safe_dict(stream).get("codec_type") == required_stream for stream in streams):
+                raise ValueError(f"{artifact_kind}_stream_or_duration_invalid")
+            ffmpeg = shutil.which("ffmpeg")
+            if not ffmpeg:
+                raise ValueError("media_decoder_unavailable")
+            stream_specifier = "a" if required_stream == "audio" else "v"
+            decode = subprocess.run([ffmpeg, "-v", "error", "-i", str(resolved), "-map", f"0:{stream_specifier}:0", "-f", "null", "-"], capture_output=True, text=True, timeout=120, check=False)
+            if decode.returncode != 0:
+                raise ValueError("media_decode_failed")
+        elif artifact_kind == "epub":
+            with zipfile.ZipFile(resolved, "r") as archive:
+                names = archive.namelist()
+                if not names or names[0] != "mimetype":
+                    raise ValueError("epub_mimetype_must_be_first")
+                if archive.read("mimetype") != b"application/epub+zip":
+                    raise ValueError("epub_mimetype_invalid")
+                if "META-INF/container.xml" not in names:
+                    raise ValueError("epub_container_missing")
+                container = ET.fromstring(archive.read("META-INF/container.xml"))
+                rootfiles = [
+                    node.attrib.get("full-path", "")
+                    for node in container.iter()
+                    if node.tag.rsplit("}", 1)[-1] == "rootfile"
+                ]
+                package_paths = [
+                    name for name in rootfiles
+                    if name.endswith(".opf")
+                    and name in names
+                    and not name.startswith("/")
+                    and ".." not in Path(name).parts
+                ]
+                if not package_paths:
+                    raise ValueError("epub_package_document_missing")
+                package_root = ET.fromstring(archive.read(package_paths[0]))
+                if package_root.tag.rsplit("}", 1)[-1] != "package":
+                    raise ValueError("epub_package_document_invalid")
+                package_children = {
+                    node.tag.rsplit("}", 1)[-1]
+                    for node in package_root
+                }
+                if not {"metadata", "manifest", "spine"}.issubset(package_children):
+                    raise ValueError("epub_package_structure_incomplete")
+                if archive.testzip() is not None:
+                    raise ValueError("epub_zip_crc_invalid")
+
+        result.update({
+            "ok": True,
+            "path": str(resolved),
+            "size_bytes": size,
+            "sha256": digest.hexdigest(),
+        })
+        return result
+    except FileNotFoundError:
+        result["error"] = "artifact_file_missing"
+    except (OSError, ValueError, zipfile.BadZipFile, ET.ParseError) as exc:
+        result["error"] = f"artifact_invalid:{type(exc).__name__}"
+    except Exception as exc:
+        result["error"] = f"artifact_validation_failed:{type(exc).__name__}"
+    return result
+
+
+def _story_origin_validation(project: Dict[str, Any]) -> Dict[str, Any]:
+    """Require verified positive provenance and a revision-bound editorial approval."""
+    from studio_core.core.config import APP_CONFIG
+
+    candidates: List[tuple[str, Dict[str, Any]]] = []
+    primary_language = _normalize_str(project.get("language")) or "pt-PT"
+    story = project.get("story")
+    if isinstance(story, dict) and story:
+        candidates.append((primary_language, story))
+    candidates.extend((str(language), item) for language, item in _safe_dict(project.get("language_variants")).items() if isinstance(item, dict) and item)
+    if not candidates:
+        return {"ok": False, "error": "story_origin_missing", "blocked_stories": []}
+
+    blocked: List[Dict[str, str]] = []
+    forbidden = {"deterministic_template_fallback", "deterministic_prototype", "template-v1", "prototype_needs_editorial_review"}
+    source = _safe_dict(project.get("story_source"))
+    provenance = _safe_dict(source.get("provenance"))
+    intake_record: Dict[str, Any] = {}
+    intake_id = _normalize_str(source.get("intake_id"))
+    intake_hash = _normalize_str(source.get("intake_ledger_hash"))
+    if intake_id and intake_hash:
+        try:
+            intake_root = Path(APP_CONFIG.storage_root).expanduser().resolve()
+            with _append_lock(intake_root):
+                records = _read_intake_records(intake_root)
+            intake_record = next((item for item in records if item.get("intake_id") == intake_id and item.get("project_id") == _normalize_str(project.get("id")) and item.get("record_hash") == intake_hash and item.get("original_sha256") == _normalize_str(source.get("original_sha256")) and item.get("extracted_text_sha256") == _normalize_str(source.get("extracted_text_sha256")) and item.get("source_asset_id") == _normalize_str(source.get("source_asset_id"))), {})
+            if intake_record and (intake_record.get("origin_type") not in {"baribudos_cross_conversation", "baribudos_external_edition"} or _normalize_str(provenance.get("intake_ledger_hash")) != intake_hash):
+                intake_record = {}
+            if intake_record:
+                original_validation = _validate_artifact(intake_record.get("storage_path"), "file")
+                if not original_validation.get("ok") or original_validation.get("sha256") != intake_record.get("original_sha256"):
+                    intake_record = {}
+        except Exception:
+            intake_record = {}
+
+    revisions = _safe_dict(project.get("story_revisions"))
+    for index, (language, candidate) in enumerate(candidates):
+        markers = {_normalize_str(candidate.get(key)).lower() for key in ("generation_engine", "generation_provider", "generation_model", "generation_status")}
+        if markers & forbidden:
+            blocked.append({"index": str(index), "language": language, "error": "prototype_story_origin_not_publishable"})
+            continue
+        revision_meta = _safe_dict(revisions.get(language))
+        revision_id = _normalize_str(revision_meta.get("revision_id"))
+        content_hash = _normalize_str(revision_meta.get("content_sha256"))
+        if not revision_id or not content_hash:
+            blocked.append({"index": str(index), "language": language, "error": "story_revision_provenance_missing"})
+            continue
+        try:
+            revision = get_story_revision(APP_CONFIG.storage_root, revision_id)
+        except Exception:
+            blocked.append({"index": str(index), "language": language, "error": "story_revision_ledger_unverified"})
+            continue
+        if revision.get("project_id") != _normalize_str(project.get("id")) or revision.get("saga_id") != _normalize_str(project.get("saga_slug")) or revision.get("language") != language or revision.get("content_sha256") != content_hash:
+            blocked.append({"index": str(index), "language": language, "error": "story_revision_scope_or_content_mismatch"})
+            continue
+        if not is_story_revision_approved(APP_CONFIG.storage_root, revision_id=revision_id, project_id=_normalize_str(project.get("id")), saga_id=_normalize_str(project.get("saga_slug")), language=language, content_sha256=content_hash, current_story=candidate):
+            blocked.append({"index": str(index), "language": language, "error": "editorial_approval_ledger_missing_or_stale"})
+            continue
+        provider = _normalize_str(revision.get("provider")).lower()
+        model = _normalize_str(revision.get("model")).lower()
+        provider_backed = bool(provider and model and provider not in forbidden | {"deterministic", "template", "fallback", "none"} and model not in forbidden | {"deterministic", "template", "fallback", "none"})
+        imported_origin = bool(intake_record and language == _normalize_str(intake_record.get("language")))
+        if not (provider_backed or imported_origin):
+            blocked.append({"index": str(index), "language": language, "error": "positive_story_provenance_missing"})
+
+    return {"ok": not blocked, "error": blocked[0]["error"] if blocked else "", "blocked_stories": blocked, "provenance_verified": not blocked}
+
+
+def _extract_output_presence(outputs: Dict[str, Any], primary_language: str) -> Dict[str, Any]:
     covers = _safe_dict(outputs.get("covers", {}))
     epub = _safe_dict(outputs.get("epub", {}))
     audiobook = _safe_dict(outputs.get("audiobook", {}))
     video = _safe_dict(outputs.get("video", {}))
-    guide = outputs.get("guide")
+    cover_validation = _validate_artifact(covers.get("file_path"), "cover")
+    epub_validation = {str(language): _validate_artifact(_safe_dict(item).get("file_path"), "epub") for language, item in epub.items()}
+    audiobook_validation = {str(language): _validate_artifact(_safe_dict(item).get("file_path"), "audiobook") for language, item in audiobook.items()}
+    video_validation = {str(language): _validate_artifact(_safe_dict(item).get("file_path"), "video") for language, item in video.items()}
     return {
-        "covers": bool(covers and covers.get("file_path")),
-        "epub": any(bool(_safe_dict(item).get("file_path")) for item in epub.values()),
-        "audiobook": any(bool(_safe_dict(item).get("file_path")) for item in audiobook.values()),
-        "video": any(bool(_safe_dict(item).get("file_path")) for item in video.values()),
-        "guide": bool(guide),
+        "covers": bool(cover_validation["ok"]),
+        "epub": bool(_safe_dict(epub_validation.get(primary_language)).get("ok")),
+        "audiobook": any(item["ok"] for item in audiobook_validation.values()),
+        "video": any(item["ok"] for item in video_validation.values()),
+        "guide": False,
+        "artifact_validation": {"covers": cover_validation, "epub": epub_validation, "audiobook": audiobook_validation, "video": video_validation, "guide": {"ok": False, "error": "guide_format_not_announced_until_verified"}},
     }
 
 
-def _build_readiness(required_checks: List[Dict[str, Any]], recommended_checks: List[Dict[str, Any]], output_presence: Dict[str, Any]) -> Dict[str, Any]:
+def _build_readiness(required_checks: List[Dict[str, Any]], recommended_checks: List[Dict[str, Any]], output_presence: Dict[str, Any], story_origin: Dict[str, Any]) -> Dict[str, Any]:
     required_fields_ok = all(item["ok"] for item in required_checks)
     required_outputs_ok = all(bool(output_presence.get(name)) for name in REQUIRED_OUTPUT_GROUPS)
+    story_origin_ok = bool(story_origin.get("ok"))
     missing_required_fields = [item["field"] for item in required_checks if not item["ok"]]
     missing_required_outputs = [name for name in REQUIRED_OUTPUT_GROUPS if not output_presence.get(name)]
     missing_recommended_fields = [item["field"] for item in recommended_checks if not item["ok"]]
-    required_ok = required_fields_ok and required_outputs_ok
+    required_ok = required_fields_ok and required_outputs_ok and story_origin_ok
     recommended_ok = len(missing_recommended_fields) == 0
     status = "green" if required_ok and recommended_ok else "yellow" if required_ok else "red"
     label = "Pronto para publicar" if status == "green" else "Quase pronto" if status == "yellow" else "Não pronto"
@@ -173,6 +384,9 @@ def _build_readiness(required_checks: List[Dict[str, Any]], recommended_checks: 
         "score_percent": percent,
         "required_fields_ok": required_fields_ok,
         "required_outputs_ok": required_outputs_ok,
+        "story_origin_ok": story_origin_ok,
+        "story_origin_error": story_origin.get("error", ""),
+        "artifact_validation": output_presence.get("artifact_validation", {}),
         "missing_required_fields": missing_required_fields,
         "missing_required_outputs": missing_required_outputs,
         "missing_recommended_fields": missing_recommended_fields,
@@ -245,8 +459,10 @@ def build_publication_package(project: Dict[str, Any]) -> Dict[str, Any]:
 
     required_checks = _check_required_fields(commercial)
     recommended_checks = _check_recommended_fields(commercial)
-    output_presence = _extract_output_presence(outputs)
-    readiness = _build_readiness(required_checks, recommended_checks, output_presence)
+    primary_language = _normalize_str(project.get("language")) or _normalize_str(runtime.get("default_language")) or "pt-PT"
+    output_presence = _extract_output_presence(outputs, primary_language)
+    story_origin = _story_origin_validation(project)
+    readiness = _build_readiness(required_checks, recommended_checks, output_presence, story_origin)
 
     project_id = _normalize_str(project.get("id"))
     ip_slug = _normalize_str(project.get("saga_slug")) or saga_id
@@ -264,7 +480,7 @@ def build_publication_package(project: Dict[str, Any]) -> Dict[str, Any]:
         "language": language,
         "title": _normalize_str(project.get("title")),
         "description": metadata.get("description", ""),
-        "formats": [name for name, ok in output_presence.items() if ok],
+        "formats": [name for name in REQUIRED_OUTPUT_GROUPS + OPTIONAL_OUTPUT_GROUPS if output_presence.get(name)],
         "price": commercial.get("price", ""),
         "currency": commercial.get("currency", "EUR"),
         "variant_id": f"{project_id}:website:{language}:default" if project_id else "",
@@ -291,6 +507,7 @@ def build_publication_package(project: Dict[str, Any]) -> Dict[str, Any]:
 
     return {
         "generated_at": now_iso(),
+        "ready_for_publish": bool(readiness.get("ready", False)),
         "project": {
             "id": project.get("id"),
             "title": project.get("title"),
@@ -303,7 +520,7 @@ def build_publication_package(project: Dict[str, Any]) -> Dict[str, Any]:
             "created_by_name": project.get("created_by_name"),
             "status": project.get("status"),
             "editorial_status": project.get("editorial_status"),
-            "ready_for_publish": bool(project.get("ready_for_publish", False)),
+            "ready_for_publish": bool(readiness.get("ready", False)),
             "project_mode": project.get("project_mode", "official"),
             "hidden_universe_name": project.get("hidden_universe_name", ""),
             "hidden_saga_name": project.get("hidden_saga_name", ""),

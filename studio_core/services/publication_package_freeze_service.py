@@ -40,7 +40,7 @@ def build_freeze_snapshot(project: Dict[str, Any], user_name: str = "", user_rol
         "publication_package": package,
         "publication_package_frozen_at": freeze_time,
     }
-    policy = evaluate_project_publication_policy(project_with_package)
+    policy = evaluate_project_publication_policy(project_with_package, current_package=package)
 
     snapshot_core = {
         "freeze_version": FREEZE_VERSION,
@@ -48,7 +48,7 @@ def build_freeze_snapshot(project: Dict[str, Any], user_name: str = "", user_rol
         "project_id": _text(project.get("id")),
         "project_title": _text(project.get("title")),
         "project_language": _text(project.get("language")),
-        "ready_for_publish": bool(project.get("ready_for_publish")),
+        "ready_for_publish": bool(package.get("ready_for_publish", False)),
         "publication_package_frozen_at": freeze_time,
         "frozen_by": {
             "user_name": _text(user_name),
@@ -77,10 +77,9 @@ def freeze_publication_package_operationally(project_id: str, user_name: str = "
     if not project:
         raise ValueError("project_not_found")
 
-    if not bool(project.get("ready_for_publish", False)):
-        raise ValueError("project_not_ready_for_publish")
-
     snapshot = build_freeze_snapshot(project, user_name=user_name, user_role=user_role)
+    if not bool(_safe_dict(snapshot.get("package")).get("ready_for_publish", False)):
+        raise ValueError("derived_publication_readiness_false")
     contract = _safe_dict(_safe_dict(snapshot.get("policy")).get("contract"))
     if not bool(contract.get("required_ok", False)):
         raise ValueError("website_contract_not_ready")
