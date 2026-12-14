@@ -18,7 +18,7 @@ from studio_core.services.ip_runtime_service import load_ip_runtime
 from studio_core.services.project_factory_engine import run_project_factory_engine
 from studio_core.services.saga_runtime_service import load_saga_runtime
 from studio_core.services.story_generation_engine import generate_canon_story
-from studio_core.services.story_revision_ledger_service import append_story_revision
+from studio_core.services.story_revision_ledger_service import append_story_revision, commit_staged_story_revisions
 from studio_core.services.project_write_lock_service import project_write_lock
 from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
 
@@ -176,7 +176,7 @@ def _persist_story_revisions(project: Dict[str, Any], story_variants: Dict[str, 
         }
         previous = revisions.get(language, {})
         revision = append_story_revision(
-            APP_CONFIG.storage_root,
+            resolve_storage_path(),
             story=snapshot,
             project_id=project_id,
             saga_id=saga_id,
@@ -305,6 +305,11 @@ def _prepare_staging_root(staging_root: Path, project_id: str) -> Path:
             shutil.copytree(source, target, dirs_exist_ok=True)
         else:
             target.mkdir(parents=True, exist_ok=True)
+    # The revision ledger is copied into staging and merged atomically only
+    # after project metadata and exports have reached their commit point.
+    live_ledger = storage_root / "story-revisions.jsonl"
+    if live_ledger.is_file():
+        shutil.copy2(live_ledger, staging_root / "story-revisions.jsonl")
     staged_exports = staging_root / "exports"
     staged_exports.mkdir(parents=True, exist_ok=True)
     existing_project_exports = resolve_storage_path("exports", project_id)
@@ -433,6 +438,8 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
     staging_root: Path | None = None
     baseline_artifacts: Dict[str, str] = {}
     committed: List[tuple[Path, Path | None]] = []
+    project_metadata_committed = False
+    production_run_recorded = False
 
     mode = str(payload.get("mode", "auto")).strip().lower()
     if mode not in {"auto", "manual"}:
@@ -535,6 +542,7 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
             production=production_summary,
             story_revisions=result.get("story_revisions"),
         )
+        project_metadata_committed = True
         append_json_item(PRODUCTION_RUNS_FILE, {
             "id": run_id,
             "project_id": project_id,
@@ -544,8 +552,21 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
             "runtime_name": runtime.get("name", ""),
             "logs": logs,
             "artifact_commit": "committed" if committed else "no_project_artifacts_requested",
+            "revision_ledger_commit": "pending",
             "created_at": now_iso(),
         })
+        production_run_recorded = True
+        if staging_root:
+            commit_staged_story_revisions(
+                APP_CONFIG.storage_root.expanduser().resolve(),
+                staging_root,
+                project_id=project_id,
+            )
+        update_json_item(
+            PRODUCTION_RUNS_FILE,
+            run_id,
+            lambda current: {**current, "revision_ledger_commit": "committed", "updated_at": now_iso()},
+        )
         for _, backup in committed:
             if backup and backup.exists():
                 shutil.rmtree(backup, ignore_errors=True)
@@ -574,6 +595,12 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
                 _append_log(logs, "Commit revertido; os outputs anteriores foram restaurados.", level="warning")
             except Exception as rollback_error:
                 _append_log(logs, f"Falha no rollback dos outputs: {rollback_error}", level="error")
+        if project_metadata_committed:
+            try:
+                update_json_item(PROJECTS_FILE, project_id, lambda _current: dict(project))
+                _append_log(logs, "Metadados do projeto restaurados após falha no commit transacional.", level="warning")
+            except Exception as metadata_rollback_error:
+                _append_log(logs, f"Falha ao restaurar metadados do projeto: {metadata_rollback_error}", level="error")
         partial_artifacts = _staged_artifacts(staging_root, baseline_artifacts) if staging_root and staging_root.exists() else []
         state = "failed"
         _append_log(logs, f"Falha no pipeline: {exc}", level="error")
@@ -602,7 +629,22 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
             "staging_cleanup_ok": cleanup_ok,
             "created_at": now_iso(),
         }
-        append_json_item(PRODUCTION_RUNS_FILE, failure_record)
+        if production_run_recorded:
+            update_json_item(
+                PRODUCTION_RUNS_FILE,
+                run_id,
+                lambda current: {
+                    **current,
+                    "state": "failed",
+                    "logs": logs,
+                    "partial_artifacts": partial_artifacts,
+                    "staging_cleanup_ok": cleanup_ok,
+                    "revision_ledger_commit": "failed_or_not_committed",
+                    "updated_at": now_iso(),
+                },
+            )
+        else:
+            append_json_item(PRODUCTION_RUNS_FILE, failure_record)
         update_json_item(
             PROJECTS_FILE,
             project_id,
