@@ -15,6 +15,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from studio_core.services.windows_acl import apply_windows_acl
+
 
 class SessionStoreError(RuntimeError):
     """Raised when the session store cannot safely be accessed."""
@@ -84,6 +86,8 @@ class SessionManager:
         connection = None
         try:
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
+            if os.name == "nt":
+                apply_windows_acl(self.store_path.parent, recursive=True, directory=True)
             connection = sqlite3.connect(self.store_path, timeout=10, isolation_level=None)
             connection.row_factory = sqlite3.Row
             self._enable_wal_with_retry(connection)
