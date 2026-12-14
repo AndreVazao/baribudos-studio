@@ -57,7 +57,7 @@ def _session_manager() -> SessionManager:
     return SessionManager(private_root / "auth-sessions.sqlite3")
 
 
-def get_current_principal(
+async def get_current_principal(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> AuthenticatedPrincipal:
     if credentials is None or credentials.scheme.lower() != "bearer":
@@ -164,20 +164,23 @@ def _is_explicit_public_api_request(method: str, path: str) -> bool:
     return False
 
 
-def require_api_auth(
+async def require_api_auth(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> AuthenticatedPrincipal | None:
     """Application-wide deny-by-default API authentication dependency."""
     if _is_explicit_public_api_request(request.method, request.url.path):
         return None
-    return get_current_principal(credentials)
+    principal = await get_current_principal(credentials)
+    _REQUEST_PRINCIPAL.set(principal)
+    return principal
 
 
 def require_roles(*allowed_roles: str):
     normalized = frozenset(str(role).strip().lower() for role in allowed_roles if str(role).strip())
 
-    def dependency(principal: AuthenticatedPrincipal = Depends(get_current_principal)) -> AuthenticatedPrincipal:
+    async def dependency(principal: AuthenticatedPrincipal = Depends(get_current_principal)) -> AuthenticatedPrincipal:
+        _REQUEST_PRINCIPAL.set(principal)
         if principal.role.strip().lower() not in normalized:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permissão insuficiente.")
         return principal
