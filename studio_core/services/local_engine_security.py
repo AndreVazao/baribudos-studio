@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import ctypes
 import io
 import os
 import stat
@@ -121,11 +122,17 @@ def secure_engine_directory(path: str | os.PathLike[str]) -> None:
                     raise ValueError("engine_path_reparse_or_symlink")
         return
 
-    system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-    whoami = system_root / "System32" / "whoami.exe"
-    icacls = system_root / "System32" / "icacls.exe"
+    system_buffer = ctypes.create_unicode_buffer(32768)
+    system_length = ctypes.windll.kernel32.GetSystemDirectoryW(system_buffer, len(system_buffer))
+    if not system_length or system_length >= len(system_buffer):
+        raise OSError("windows_system_directory_unavailable")
+    system_root = Path(system_buffer.value)
+    whoami = system_root / "whoami.exe"
+    icacls = system_root / "icacls.exe"
     if not whoami.is_file() or not icacls.is_file():
         raise OSError("windows_acl_tools_unavailable")
+    _assert_no_link_components(whoami)
+    _assert_no_link_components(icacls)
     identity = subprocess.run(
         [str(whoami), "/user", "/fo", "csv", "/nh"],
         shell=False,
