@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import platform
+import hmac
+import os
+import stat
 import shutil
 from pathlib import Path
 from typing import Any, Dict
@@ -206,7 +209,7 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
 try:
@@ -214,7 +217,20 @@ try:
 except Exception:
     TTS = None
 
-app = FastAPI(title="Baribudos Coqui TTS")
+ENGINE_TOKEN = os.getenv("BARIBUDOS_ENGINE_BEARER_TOKEN", "")
+app = FastAPI(title="Baribudos Coqui TTS", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def require_engine_auth(request: Request) -> None:
+    supplied = request.headers.get("Authorization", "")
+    if not ENGINE_TOKEN or not hmac.compare_digest(supplied, f"Bearer {ENGINE_TOKEN}"):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+def safe_output_path() -> Path:
+    root = OUTPUTS_ROOT.resolve(strict=True)
+    candidate = root / f"{uuid4()}.wav"
+    return candidate
 
 MODELS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ".")).expanduser().resolve()
 OUTPUTS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ".")).expanduser().resolve()
@@ -243,17 +259,19 @@ def get_engine():
 
 
 @app.get("/docs")
-def docs_ping():
+def docs_ping(request: Request):
+    require_engine_auth(request)
     return {"ok": True, "engine": "coqui_tts", "model": DEFAULT_MODEL}
 
 
 @app.post("/synthesize")
-def synthesize(payload: SynthesizePayload):
+def synthesize(payload: SynthesizePayload, request: Request):
+    require_engine_auth(request)
     text = str(payload.text or "").strip()
     if not text:
         raise HTTPException(status_code=400, detail="Texto vazio.")
 
-    output_path = Path(payload.output_path).expanduser().resolve() if payload.output_path else OUTPUTS_ROOT / f"{uuid4()}.wav"
+    output_path = safe_output_path()
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -285,7 +303,42 @@ try:
 except Exception:
     TTS = None
 
-app = FastAPI(title="Baribudos XTTS")
+ENGINE_TOKEN = os.getenv("BARIBUDOS_ENGINE_BEARER_TOKEN", "")
+app = FastAPI(title="Baribudos XTTS", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def require_engine_auth(request: Request) -> None:
+    supplied = request.headers.get("Authorization", "")
+    if not ENGINE_TOKEN or not hmac.compare_digest(supplied, f"Bearer {ENGINE_TOKEN}"):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+def safe_output_path() -> Path:
+    root = OUTPUTS_ROOT.resolve(strict=True)
+    return root / f"{uuid4()}.wav"
+
+
+def safe_voice_path(raw_path: str) -> Path:
+    root = VOICES_ROOT.resolve(strict=True)
+    candidate = Path(raw_path).expanduser()
+    if not candidate.is_absolute() or any(part == ".." for part in candidate.parts):
+        raise HTTPException(status_code=400, detail="speaker_wav path is invalid.")
+    absolute = Path(os.path.abspath(os.fspath(candidate)))
+    try:
+        relative = absolute.relative_to(root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="speaker_wav is outside the approved voices root.") from exc
+    current = root
+    for component in relative.parts:
+        current = current / component
+        metadata = current.lstat()
+        if stat.S_ISLNK(metadata.st_mode) or int(getattr(metadata, "st_file_attributes", 0)) & 0x400:
+            raise HTTPException(status_code=400, detail="speaker_wav cannot traverse links or reparse points.")
+    resolved = current.resolve(strict=True)
+    resolved.relative_to(root)
+    if not resolved.is_file():
+        raise HTTPException(status_code=400, detail="speaker_wav is not a regular file.")
+    return resolved
 
 MODELS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ".")).expanduser().resolve()
 OUTPUTS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ".")).expanduser().resolve()
@@ -317,24 +370,24 @@ def get_engine():
 
 
 @app.get("/docs")
-def docs_ping():
+def docs_ping(request: Request):
+    require_engine_auth(request)
     return {"ok": True, "engine": "xtts", "model": DEFAULT_MODEL}
 
 
 @app.post("/synthesize")
-def synthesize(payload: SynthesizePayload):
+def synthesize(payload: SynthesizePayload, request: Request):
+    require_engine_auth(request)
     text = str(payload.text or "").strip()
     if not text:
         raise HTTPException(status_code=400, detail="Texto vazio.")
 
-    output_path = Path(payload.output_path).expanduser().resolve() if payload.output_path else OUTPUTS_ROOT / f"{uuid4()}.wav"
+    output_path = safe_output_path()
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     speaker_wav = str(payload.speaker_wav or "").strip()
     if speaker_wav:
-        speaker_path = Path(speaker_wav).expanduser().resolve()
-        if not speaker_path.exists():
-            raise HTTPException(status_code=400, detail="speaker_wav nao encontrado.")
+        speaker_path = safe_voice_path(speaker_wav)
     else:
         speaker_path = None
 
