@@ -18,6 +18,9 @@ class ProductionAtomicityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             (root / "data").mkdir()
+            previous_export = root / "exports" / "project-atomic" / "ebooks" / "previous.epub"
+            previous_export.parent.mkdir(parents=True, exist_ok=True)
+            previous_export.write_bytes(b"previous-approved-ebook")
             (root / "data" / "projects.json").write_text(json.dumps([{
                 "id": "project-atomic",
                 "title": "Atomicidade",
@@ -43,10 +46,12 @@ class ProductionAtomicityTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "tts_runtime_dependency_missing"):
                     pipeline.run_production_pipeline("project-atomic", {"mode": "auto"})
 
-            self.assertFalse((root / "exports" / "project-atomic").exists())
+            self.assertTrue(previous_export.is_file())
+            self.assertFalse((root / "exports" / "project-atomic" / "ebooks" / "orphan.epub").exists())
             projects = json.loads((root / "data" / "projects.json").read_text(encoding="utf-8"))
             self.assertEqual(projects[0]["outputs"], {"epub": {}, "audiobook": {}})
             self.assertEqual(projects[0]["production"]["state"], "failed")
+            self.assertEqual(len(projects[0]["production"]["partial_artifacts"]), 1)
             self.assertEqual(projects[0]["production"]["partial_artifacts"][0]["relative_path"], "exports/project-atomic/ebooks/orphan.epub")
             self.assertEqual(projects[0]["production"]["partial_artifacts"][0]["disposition"], "discarded_after_failure")
             runs = json.loads((root / "data" / "production_runs.json").read_text(encoding="utf-8"))
