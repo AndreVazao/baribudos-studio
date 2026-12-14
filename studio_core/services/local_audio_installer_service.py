@@ -461,12 +461,12 @@ def setup_local_audio_installer(payload: Dict[str, Any] | None = None) -> Dict[s
 
     if os_name == "windows":
         _write_script(scripts_root / "setup-local-audio.bat", _windows_setup_bat(paths))
-        _write_script(scripts_root / "start-coqui-tts.bat", _windows_start_coqui_bat(paths))
-        _write_script(scripts_root / "start-xtts.bat", _windows_start_xtts_bat(paths))
+        (scripts_root / "start-coqui-tts.bat").unlink(missing_ok=True)
+        (scripts_root / "start-xtts.bat").unlink(missing_ok=True)
     else:
         _write_script(scripts_root / "setup-local-audio.sh", _linux_setup_sh(paths), executable=True)
-        _write_script(scripts_root / "start-coqui-tts.sh", _linux_start_coqui_sh(paths), executable=True)
-        _write_script(scripts_root / "start-xtts.sh", _linux_start_xtts_sh(paths), executable=True)
+        (scripts_root / "start-coqui-tts.sh").unlink(missing_ok=True)
+        (scripts_root / "start-xtts.sh").unlink(missing_ok=True)
 
     espeak_available = _command_exists("espeak-ng") or _command_exists("espeak")
     status = {
