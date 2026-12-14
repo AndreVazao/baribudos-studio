@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from studio_core.api.routes.age_badges import router as age_badges_router
@@ -178,6 +179,22 @@ app.add_middleware(
     expose_headers=["Content-Disposition"],
     max_age=600,
 )
+
+
+@app.middleware("http")
+async def enforce_local_only_network_boundary(request, call_next):
+    """Reject remote peers and non-local Host headers, even if a launcher binds wide."""
+    client_host = request.client.host if request.client is not None else ""
+    # Starlette's in-process TestClient uses this sentinel instead of a socket
+    # address. Real ASGI/uvicorn connections always expose the peer IP.
+    client_is_local = client_host == "testclient" or is_loopback_bind_host(client_host)
+    host_is_local = _is_local_cors_origin(f"http://{request.headers.get('host', '')}")
+    if not client_is_local or not host_is_local:
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Baribudos Studio aceita apenas ligações locais."},
+        )
+    return await call_next(request)
 
 public_source = APP_CONFIG.project_root / "public"
 public_dir = resolve_project_path("public")

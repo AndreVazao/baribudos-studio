@@ -31,7 +31,7 @@ The old PRs #100–#106 are not a safe integration stack. None is to be merged a
 
 ## This slice
 
-1. Bind the Studio only to localhost/loopback; reject non-loopback `HOST`/ `BARIBUDOS_HOST` in the application and both supported Python launchers.
+1. Bind the Studio only to localhost/loopback; reject non-loopback `HOST`/`BARIBUDOS_HOST` in the application and both supported Python launchers. An ASGI middleware also rejects non-loopback peer addresses and non-local Host headers, including if a caller overrides the bind address.
 2. Restrict every configured CORS origin to an explicit local origin: localhost, a `.localhost` name, or a loopback IP. Continue to reject wildcard and credentials.
 3. Add application-wide deny-by-default authentication for API routes.
 4. Keep only named anonymous exceptions:

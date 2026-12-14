@@ -133,7 +133,7 @@ def main() -> int:
     app.dependency_overrides[require_api_auth] = lambda: smoke_principal
     app.dependency_overrides[get_current_principal] = lambda: smoke_principal
 
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://localhost") as client:
         commercial_get = client.get(f"/api/project-commercial/{project_id}")
         assert commercial_get.status_code == 200, commercial_get.text
 
