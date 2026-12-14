@@ -13,7 +13,7 @@ from typing import Any, Dict
 from studio_core.core.config import APP_CONFIG
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
-from studio_core.services.local_engine_security import resolve_engine_path, spawn_fixed_process
+from studio_core.services.local_engine_security import resolve_engine_path, spawn_fixed_process, validate_loopback_api_url
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
 LOCAL_AUDIO_ENGINE_STATE_FILE = "data/local_audio_engine_state.json"
@@ -67,7 +67,8 @@ def _check_http(url: str) -> bool:
 def _provider_health_url(provider: str, status: Dict[str, Any]) -> str:
     providers = _safe_dict(status.get("providers", {}))
     entry = _safe_dict(providers.get(provider, {}))
-    return _safe_text(entry.get("api_url"))
+    raw = _safe_text(entry.get("api_url"))
+    return validate_loopback_api_url(raw) if raw else "
 
 
 def _provider_health_path(provider: str) -> str:
