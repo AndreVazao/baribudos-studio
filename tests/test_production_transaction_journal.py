@@ -237,6 +237,30 @@ class ProductionTransactionJournalTests(unittest.TestCase):
             self.assertTrue((self.root / "temp" / "production-staging-evidence" / "run-journal").is_dir())
             self.assertEqual(pipeline.reconcile_incomplete_production_transactions(), [])
 
+    def test_rollback_crash_after_terminal_phase_before_evidence_move_is_recoverable(self) -> None:
+        with patch.object(APP_CONFIG, "storage_root", self.root):
+            journal_path = self._journal("swap_started")
+            self.backup_exports.parent.mkdir(parents=True)
+            self.live_exports.rename(self.backup_exports)
+            original_replace = pipeline.os.replace
+
+            def crash_before_evidence_move(source, destination):
+                if Path(source) == self.stage:
+                    raise OSError("simulated_crash_before_evidence_move")
+                return original_replace(source, destination)
+
+            with patch.object(pipeline.os, "replace", side_effect=crash_before_evidence_move):
+                with self.assertRaisesRegex(OSError, "simulated_crash"):
+                    pipeline.reconcile_incomplete_production_transactions()
+
+            terminal = read_journal(journal_path)
+            self.assertEqual(terminal["phase"], "resolved_rollback")
+            self.assertTrue(self.stage.is_dir())
+            result = pipeline.reconcile_incomplete_production_transactions()
+            self.assertEqual(result[0]["outcome"], "restored_previous_state")
+            self.assertFalse(journal_path.exists())
+            self.assertTrue((self.root / "temp" / "production-staging-evidence" / "run-journal").is_dir())
+
     def test_rollback_evidence_move_is_idempotent_after_move_before_archive(self) -> None:
         with patch.object(APP_CONFIG, "storage_root", self.root):
             journal_path = self._journal("swap_started")
