@@ -104,13 +104,13 @@ class LocalEngineSecurityTests(unittest.TestCase):
         with patch.dict(os.environ, {"BARIBUDOS_STORAGE_ROOT": str(self.storage), "BARIBUDOS_ENGINE_TOKEN": token}):
             namespace = {}
             exec(compile(local_audio_installer_service._coqui_server_py(), "<coqui-server>", "exec"), namespace)
-        with self.assertRaises(HTTPException) as raised:
-            namespace["_require_engine_auth"](None)
-        self.assertEqual(raised.exception.status_code, 401)
-        namespace["_require_engine_auth"](f"Bearer {token}")
-        with self.assertRaises(HTTPException):
-            namespace["authenticated_health"](None)
-        self.assertEqual(namespace["authenticated_health"](f"Bearer {token}"), {"ok": True})
+            with self.assertRaises(HTTPException) as raised:
+                namespace["_require_engine_auth"](None)
+            self.assertEqual(raised.exception.status_code, 401)
+            namespace["_require_engine_auth"](f"Bearer {token}")
+            with self.assertRaises(HTTPException):
+                namespace["authenticated_health"](None)
+            self.assertEqual(namespace["authenticated_health"](f"Bearer {token}"), {"ok": True})
 
     def test_audio_server_rejects_output_traversal_and_external_paths(self):
         outside = self.root / "outside"
@@ -162,7 +162,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
         self.assertIn("--listen", args[0])
         self.assertIn("127.0.0.1", args[0])
         self.assertIs(kwargs["shell"] if "shell" in kwargs else False, False)
-        self.assertEqual(kwargs["cwd"], str(engine_root.resolve()))
+        self.assertEqual(kwargs["cwd"], engine_root.resolve())
 
 
     def test_loopback_api_url_rejects_remote_hosts(self):
