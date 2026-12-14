@@ -42,7 +42,7 @@ FAMILY_TAGS = frozenset({
     "saga-runtime", "saga-visual-sets", "sagas", "storefront", "website-bundles",
     "website-visual-sets",
 })
-PUBLIC_TAGS = frozenset({"health", "public-assets"})
+PUBLIC_TAGS = frozenset({"health"})
 
 # Global publication actions are deliberately owner-only. Editors/creators may
 # prepare, generate and review their own project, but cannot publish externally.
