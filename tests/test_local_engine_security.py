@@ -6,7 +6,6 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from studio_core.services import local_engine_security
-from studio_core.services.auth_principal import current_request_authorization
 from studio_core.services.local_engine_manager_service import _engine_command, start_provider
 from studio_core.services.local_audio_engine_manager_service import prepare_engine_speaker_wav, move_engine_output_to_studio
 from studio_core.services import ai_runtime_bootstrap
@@ -52,7 +51,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             cwd = Path(temporary)
             process = Mock(pid=1234)
-            with patch.object(local_engine_security, "current_request_principal", return_value=Mock(user_id="owner-1")):
+            with patch.object(local_engine_security, "current_request_principal", return_value=Mock(user_id="owner-1", role="owner")), patch.object(local_engine_security, "current_request_authorization", return_value=("local-engine-manager", "administration", "/api/local-engine-manager/start")):
                 with patch.object(local_engine_security.subprocess, "Popen", return_value=process) as popen:
                     local_engine_security.spawn_fixed_argv(
                         ["python.exe", "main.py", "--port", "8188"], cwd=cwd, env={}
