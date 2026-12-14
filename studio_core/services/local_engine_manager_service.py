@@ -105,7 +105,7 @@ def _check_http(url: str, provider: str) -> bool:
         headers = basic_auth_headers(provider) if provider == "automatic1111" else bearer_auth_headers(provider)
         req = urllib.request.Request(url, headers=headers, method="GET")
         with urllib.request.urlopen(req, timeout=5) as res:
-            return 200 <= getattr(res, "status", 200) < 500
+            return 200 <= getattr(res, "status", 200) < 300
     except Exception:
         return False
 
