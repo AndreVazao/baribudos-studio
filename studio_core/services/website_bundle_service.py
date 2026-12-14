@@ -83,7 +83,7 @@ def _validate_referenced_project_readiness(group: Dict[str, Any]) -> None:
         if project is None:
             continue
         package = build_publication_package(project)
-        if not bool(_safe_list([package]).__len__() and isinstance(package, dict) and package.get("ready_for_publish") is True):
+        if not isinstance(package, dict) or package.get("ready_for_publish") is not True:
             raise ValueError(f"bundle_project_not_publishable:{project.get('id')}:{index}")
 
 
