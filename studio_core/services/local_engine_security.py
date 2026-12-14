@@ -1,0 +1,70 @@
+"""Fail-closed local engine process and path boundary helpers."""
+from __future__ import annotations
+
+import os
+import stat
+from pathlib import Path
+from typing import Sequence
+
+from studio_core.services.auth_principal import current_request_principal
+
+
+class LocalEngineSecurityError(PermissionError):
+    """Raised when a local engine action is outside an authenticated API request."""
+
+
+def require_authenticated_engine_request() -> None:
+    principal = current_request_principal()
+    if principal is None or not principal.user_id.strip():
+        raise LocalEngineSecurityError("Local engines can only be controlled by an authenticated API request.")
+
+
+def _assert_no_reparse_components(path: Path) -> None:
+    absolute = Path(os.path.abspath(os.fspath(path.expanduser())))
+    cursor = Path(absolute.anchor)
+    for component in absolute.parts[1:]:
+        cursor = cursor / component
+        try:
+            metadata = cursor.lstat()
+        except FileNotFoundError:
+            continue
+        attributes = int(getattr(metadata, "st_file_attributes", 0))
+        if stat.S_ISLNK(metadata.st_mode) or attributes & 0x400:
+            raise LocalEngineSecurityError("Symbolic links and Windows reparse points are not allowed.")
+
+
+def resolve_engine_path(root: str | Path, *parts: str, must_exist: bool = True) -> Path:
+    """Resolve a fixed child path beneath an install root without traversing links."""
+    raw_root = Path(root).expanduser()
+    if not raw_root.is_absolute():
+        raise LocalEngineSecurityError("Engine installation root must be absolute.")
+    _assert_no_reparse_components(raw_root)
+    trusted_root = raw_root.resolve(strict=True)
+    candidate = trusted_root.joinpath(*parts)
+    if any(part in {"", ".", ".."} or "\x00" in part for part in parts):
+        raise LocalEngineSecurityError("Invalid engine path component.")
+    _assert_no_reparse_components(candidate)
+    resolved = candidate.resolve(strict=must_exist)
+    try:
+        resolved.relative_to(trusted_root)
+    except ValueError as exc:
+        raise LocalEngineSecurityError("Engine path escapes its approved installation root.") from exc
+    return resolved
+
+
+def spawn_fixed_argv(argv: Sequence[str], *, cwd: Path, env: dict[str, str]):
+    """Start an engine with a server-authored argv list; never invoke a shell."""
+    require_authenticated_engine_request()
+    if not argv or any(not isinstance(value, str) or not value for value in argv):
+        raise LocalEngineSecurityError("Invalid fixed engine command.")
+    return __import__("subprocess").Popen(
+        list(argv),
+        cwd=str(cwd),
+        env=env,
+        shell=False,
+        stdin=__import__("subprocess").DEVNULL,
+        stdout=__import__("subprocess").DEVNULL,
+        stderr=__import__("subprocess").DEVNULL,
+        creationflags=getattr(__import__("subprocess"), "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0,
+        start_new_session=os.name != "nt",
+    )
