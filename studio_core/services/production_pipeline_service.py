@@ -19,6 +19,7 @@ from studio_core.services.project_factory_engine import run_project_factory_engi
 from studio_core.services.saga_runtime_service import load_saga_runtime
 from studio_core.services.story_generation_engine import generate_canon_story
 from studio_core.services.story_revision_ledger_service import append_story_revision
+from studio_core.services.project_write_lock_service import project_write_lock
 from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
 
 PROJECTS_FILE = "data/projects.json"
@@ -421,7 +422,7 @@ def _rewrite_staged_paths(value: Any, staging_root: Path, storage_root: Path) ->
     return value
 
 
-def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
+def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = payload or {}
     project = _get_project(project_id)
     if not project:
@@ -624,6 +625,18 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
             },
         )
         raise
+
+
+
+def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """Serialize every production transaction for this project across processes."""
+    normalized_project_id = str(project_id or "").strip()
+    if not normalized_project_id:
+        raise ValueError("project_id_required_for_production")
+    with project_write_lock(normalized_project_id):
+        # The project snapshot is intentionally loaded only after acquiring the lock.
+        return _run_production_pipeline_locked(normalized_project_id, payload)
+
 
 
 def list_production_runs() -> List[Dict[str, Any]]:
