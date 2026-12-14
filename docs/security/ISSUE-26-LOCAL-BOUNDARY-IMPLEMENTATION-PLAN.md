@@ -27,11 +27,11 @@ The old PRs #100–#106 are not a safe integration stack. None is to be merged a
 - Storage path resolution rejects paths that resolve outside the configured root; media serving independently rejects traversal and symlink/reparse traversal.
 - CORS already rejects wildcard, uses explicit origins, and disables credentialed cookies. The remaining gap was that arbitrary remote origins could still be configured.
 - Server-side opaque sessions, active-account checks and role dependencies already exist, but no application-wide API dependency enforced authentication on routes lacking local dependencies.
-- The configured bind host and both supported Python launchers previously defaulted to `0.0.0.0`, which contradicted the local-only product boundary.
+- The configured bind host and the supported Python launchers, root npm scripts, dev orchestrator, deployment example and Vite server previously used `0.0.0.0`, which contradicted the local-only product boundary.
 
 ## This slice
 
-1. Bind the Studio only to localhost/loopback; reject non-loopback `HOST`/`BARIBUDOS_HOST` in the application and both supported Python launchers. An ASGI middleware also rejects non-loopback peer addresses and non-local Host headers, including if a caller overrides the bind address.
+1. Bind the Studio only to localhost/loopback; reject non-loopback `HOST`/`BARIBUDOS_HOST` in the application, both checked-in Python backend launchers, the development orchestrator, root npm scripts, deployment environment example and Vite dev server. An ASGI middleware also rejects non-loopback peer addresses and non-local Host headers, including if a caller overrides the bind address.
 2. Restrict every configured CORS origin to an explicit local origin: localhost, a `.localhost` name, or a loopback IP. Continue to reject wildcard and credentials.
 3. Add application-wide deny-by-default authentication for API routes.
 4. Keep only named anonymous exceptions:
@@ -62,9 +62,9 @@ This slice establishes the local network boundary and authentication as the defa
 - Login rate limiting, bootstrap lifecycle hardening and account recovery policy.
 - Session revocation on every credential/role/account change and complete inactive/expired/revoked-session integration tests.
 - Audit remaining client-supplied identity/role inputs and remove trust in them.
-- Audit non-API surfaces such as documentation/OpenAPI, static public content, local engine/control processes and desktop IPC.
+- Audit static public content, local engine/control processes and desktop IPC. Interactive docs and OpenAPI are disabled by default in this slice.
 - Native Windows storage write-path/reparse protections and filesystem permission/ACL review, beyond the media-read handle implementation already present.
-- Audit any future launcher or external process supervisor before allowing it to start the backend; the two checked-in Python launchers now enforce loopback.
+- Audit any future launcher or external process supervisor before allowing it to start the backend; every checked-in backend/frontend launcher and dev configuration now uses loopback.
 - Run the full Muse independent security review and threat-model pass.
 
 ## Proposed next slice

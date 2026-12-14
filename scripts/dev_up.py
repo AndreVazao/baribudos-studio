@@ -16,7 +16,7 @@ def main() -> int:
         "uvicorn",
         "studio_core.api.main:app",
         "--host",
-        "0.0.0.0",
+        "127.0.0.1",
         "--port",
         "8787",
         "--reload",

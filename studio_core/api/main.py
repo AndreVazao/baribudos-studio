@@ -119,6 +119,11 @@ app = FastAPI(
     version=APP_CONFIG.app_version,
     lifespan=lifespan,
     dependencies=[Depends(require_api_auth)],
+    # Interactive API documentation and the complete OpenAPI schema are
+    # disabled by default; they are not anonymous local network surfaces.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 _default_cors_origins = (
@@ -207,6 +212,7 @@ if public_dir and public_dir.is_dir() and not public_source.is_symlink():
 
 
 app.include_router(health_router, prefix="/api")
+app.include_router(public_assets_router, prefix="/api")
 app.include_router(diagnostics_router, prefix="/api")
 app.include_router(distribution_hub_v6_router, prefix="/api")
 app.include_router(users_router, prefix="/api")

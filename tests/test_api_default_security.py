@@ -3,7 +3,6 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
-from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import Depends, FastAPI
@@ -67,6 +66,38 @@ class ApiDefaultSecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b"authenticated-private-media")
         self.assertEqual(response.headers["cache-control"], "private, no-store")
+
+    def test_published_asset_file_is_served_by_the_real_application_router(self) -> None:
+        client = TestClient(studio_app, base_url="http://localhost")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            media = root / "published" / "cover.png"
+            media.parent.mkdir(parents=True)
+            media.write_bytes(b"published-cover")
+            published = {
+                "asset_id": "asset-public-real-app",
+                "status": "published",
+                "storage_path": "published/cover.png",
+            }
+            with patch.object(public_assets, "get_asset_by_id", return_value=published), patch.object(
+                APP_CONFIG, "storage_root", root
+            ):
+                response = client.get("/api/public/assets/asset-public-real-app/file")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.content, b"published-cover")
+
+                unpublished = {**published, "status": "approved"}
+                with patch.object(public_assets, "get_asset_by_id", return_value=unpublished):
+                    denied = client.get("/api/public/assets/asset-public-real-app/file")
+
+        self.assertEqual(denied.status_code, 404)
+
+    def test_docs_redoc_and_openapi_are_disabled(self) -> None:
+        client = TestClient(studio_app, base_url="http://localhost")
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            with self.subTest(path=path):
+                response = client.get(path)
+                self.assertEqual(response.status_code, 404)
 
     def test_published_asset_file_is_the_only_anonymous_media_exception(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -162,10 +193,17 @@ class ApiDefaultSecurityTests(unittest.TestCase):
         project_root = Path(__file__).resolve().parents[1]
         deploy_launcher = (project_root / "deploy" / "start-backend.py").read_text(encoding="utf-8")
         script_launcher = (project_root / "scripts" / "run_backend.py").read_text(encoding="utf-8")
+        dev_launcher = (project_root / "scripts" / "dev_up.py").read_text(encoding="utf-8")
+        package_scripts = (project_root / "package.json").read_text(encoding="utf-8")
+        deploy_env = (project_root / "deploy" / ".env.example").read_text(encoding="utf-8")
+        vite_config = (project_root / "client" / "mobile-app" / "vite.config.js").read_text(encoding="utf-8")
         for source in (deploy_launcher, script_launcher):
             self.assertIn('is_loopback_bind_host(host)', source)
             self.assertIn('"127.0.0.1"', source)
             self.assertNotIn('"0.0.0.0"', source)
+        for source in (dev_launcher, package_scripts, deploy_env, vite_config):
+            self.assertIn("127.0.0.1", source)
+            self.assertNotIn("0.0.0.0", source)
 
     def test_server_bind_host_is_loopback_only(self) -> None:
         self.assertTrue(is_loopback_bind_host("127.0.0.1"))
