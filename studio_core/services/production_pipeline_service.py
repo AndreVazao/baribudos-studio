@@ -384,18 +384,8 @@ def collect_abandoned_production_staging(
                 continue
             if now - created_at < max(0.0, min_age_seconds):
                 continue
-            if (
-                manifest.get("host") == socket.gethostname()
-                and isinstance(manifest.get("pid"), int)
-                and manifest.get("pid") > 0
-            ):
-                try:
-                    os.kill(manifest["pid"], 0)
-                    continue
-                except ProcessLookupError:
-                    pass
-                except PermissionError:
-                    continue
+            # The cross-process project lock is the sole liveness authority.
+            # Never signal a PID: os.kill(pid, 0) maps to TerminateProcess on Windows.
             try:
                 with project_write_lock(project_id, timeout_seconds=0.01):
                     # Re-read identity and age after acquiring the lock.
