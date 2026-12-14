@@ -219,6 +219,7 @@ def move_engine_output_to_studio(source_path: str, destination_path: str | Path)
     if metadata.st_size <= 0:
         os.close(source_fd)
         raise ValueError("TTS output is empty.")
+    _assert_no_reparse_components(APP_CONFIG.storage_root.expanduser())
     storage_root = APP_CONFIG.storage_root.expanduser().resolve(strict=True)
     raw_destination = Path(destination_path).expanduser()
     if not raw_destination.is_absolute() or any(part == ".." for part in raw_destination.parts):
