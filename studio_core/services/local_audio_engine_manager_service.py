@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import platform
 import shutil
 import signal
@@ -9,12 +10,21 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict
 
+from studio_core.core.config import APP_CONFIG
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
 from studio_core.services.local_engine_security import resolve_engine_path, spawn_fixed_process
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
 LOCAL_AUDIO_ENGINE_STATE_FILE = "data/local_audio_engine_state.json"
+_ENGINE_TOKENS: Dict[str, str] = {}
+
+
+def get_audio_engine_auth_token(provider: str) -> str:
+    token = _ENGINE_TOKENS.get(_safe_text(provider))
+    if not token:
+        raise RuntimeError("engine_start_requires_authenticated_api")
+    return token
 
 
 def _safe_dict(value: Any) -> Dict[str, Any]:
@@ -148,9 +158,12 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
         "--port", "8020" if provider == "coqui_tts" else "8030",
     ]
     root = _safe_text(paths.get("root", ""))
+    token = secrets.token_urlsafe(32)
     env = {
         "BARIBUDOS_AUDIO_MODELS_ROOT": str(resolve_engine_path(root, "models")),
         "BARIBUDOS_AUDIO_OUTPUTS_ROOT": str(resolve_engine_path(root, "outputs")),
+        "BARIBUDOS_STORAGE_ROOT": str(APP_CONFIG.storage_root.expanduser().resolve()),
+        "BARIBUDOS_ENGINE_TOKEN": token,
     }
     if provider == "xtts":
         env["BARIBUDOS_AUDIO_VOICES_ROOT"] = str(resolve_engine_path(root, "voices"))
@@ -256,6 +269,7 @@ def stop_audio_provider(provider: str) -> Dict[str, Any]:
             "reason": str(exc),
         }
 
+    _ENGINE_TOKENS.pop(provider, None)
     state[provider] = {
         **provider_state,
         "running": False,
