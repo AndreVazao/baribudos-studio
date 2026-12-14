@@ -8,6 +8,9 @@ from unittest.mock import patch
 
 from studio_core.core.config import APP_CONFIG
 from studio_core.services.local_engine_security import resolve_engine_path, spawn_fixed_process
+from studio_core.services import local_engine_manager_service
+from studio_core.services.auth_principal import require_api_auth
+from fastapi import HTTPException, Request
 
 
 class LocalEngineSecurityTests(unittest.TestCase):
@@ -17,7 +20,9 @@ class LocalEngineSecurityTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.storage = self.root / "storage"
         self.storage.mkdir()
-        self.addCleanup(patch.object(APP_CONFIG, "storage_root", self.storage).start)
+        storage_patch = patch.object(APP_CONFIG, "storage_root", self.storage)
+        storage_patch.start()
+        self.addCleanup(storage_patch.stop)
         (self.storage / "engines").mkdir()
         (self.storage / "engines" / "entry.py").write_text("pass", encoding="utf-8")
 
@@ -59,6 +64,29 @@ class LocalEngineSecurityTests(unittest.TestCase):
     def test_rejects_non_absolute_executable(self):
         with self.assertRaisesRegex(ValueError, "engine_executable_not_authorized"):
             spawn_fixed_process(["python", "-c", "pass"], cwd=self.storage / "engines")
+
+
+    def test_invalid_provider_with_shell_metacharacters_is_rejected_before_spawn(self):
+        with patch.object(local_engine_manager_service, "spawn_fixed_process") as spawn:
+            with self.assertRaisesRegex(ValueError, "Provider inválido"):
+                local_engine_manager_service.start_provider("automatic1111 & calc")
+        spawn.assert_not_called()
+
+    def test_anonymous_engine_start_request_is_rejected(self):
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/local-engine-manager/start",
+            "headers": [],
+            "query_string": b"",
+            "server": ("127.0.0.1", 8787),
+            "client": ("127.0.0.1", 50000),
+            "scheme": "http",
+        }
+        request = Request(scope)
+        with self.assertRaises(HTTPException) as raised:
+            require_api_auth(request, credentials=None)
+        self.assertEqual(raised.exception.status_code, 401)
 
 
 if __name__ == "__main__":
