@@ -20,7 +20,6 @@ from studio_core.services.auth_sessions import SessionManager, SessionStoreError
 
 
 _bearer = HTTPBearer(auto_error=False)
-_REQUEST_PRINCIPAL: ContextVar[AuthenticatedPrincipal | None] = ContextVar("baribudos_request_principal", default=None)
 
 
 def current_request_principal() -> "AuthenticatedPrincipal | None":
@@ -33,6 +32,9 @@ class AuthenticatedPrincipal:
     user_id: str
     name: str
     role: str
+
+
+_REQUEST_PRINCIPAL: ContextVar[AuthenticatedPrincipal | None] = ContextVar("baribudos_request_principal", default=None)
 
 
 def _session_manager() -> SessionManager:
