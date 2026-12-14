@@ -82,7 +82,7 @@ def default_project_commercial() -> Dict[str, Any]:
 class UserCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     role: Literal["owner", "creator", "admin", "editor", "voice-recorder", "child", "viewer"] = "editor"
-    pin: str = Field(min_length=1, max_length=20)
+    pin: str = Field(min_length=8, max_length=20)
     is_active: bool = True
 
 
@@ -93,7 +93,7 @@ class UserPatch(BaseModel):
 
 
 class UserPinPatch(BaseModel):
-    pin: str = Field(min_length=1, max_length=20)
+    pin: str = Field(min_length=8, max_length=20)
 
 
 class User(BaseModel):

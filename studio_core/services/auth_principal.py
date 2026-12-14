@@ -103,6 +103,19 @@ def get_current_principal(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    stored_version = int(user.get("credential_version", 0))
+    session_version = int(session.get("credential_version", 0))
+    if session_version != stored_version:
+        try:
+            _session_manager().revoke(credentials.credentials)
+        except (SessionStoreError, OSError):
+            pass
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Credenciais alteradas; inicia uma nova sessão.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     name = user.get("name")
     role = user.get("role")
     return AuthenticatedPrincipal(

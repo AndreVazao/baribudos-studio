@@ -38,6 +38,18 @@ class FineGrainedAuthorizationTests(unittest.TestCase):
         def settings():
             return {"ok": True}
 
+        @self.app.get("/api/users/me", tags=["users"])
+        def current_user():
+            return {"ok": True}
+
+        @self.app.post("/api/users/logout", tags=["users"])
+        def logout():
+            return {"ok": True}
+
+        @self.app.get("/api/users", tags=["users"])
+        def users_list():
+            return {"users": []}
+
         @self.app.get("/api/saga-loader", tags=["saga-loader"])
         def saga_loader_list():
             return {"sagas": []}
@@ -97,6 +109,11 @@ class FineGrainedAuthorizationTests(unittest.TestCase):
         ]):
             self.assertEqual(self.client.get("/api/story-source/family-project").status_code, 200)
         self.assertEqual(self.client.get("/api/settings").status_code, 200)
+
+    def test_editor_can_read_own_session_and_logout_but_not_administer_users(self):
+        self.assertEqual(self.client.get("/api/users/me").status_code, 200)
+        self.assertEqual(self.client.post("/api/users/logout").status_code, 200)
+        self.assertEqual(self.client.get("/api/users").status_code, 403)
 
     def test_editor_cannot_access_global_owner_only_surfaces(self):
         self.assertEqual(self.client.get("/api/settings").status_code, 403)
