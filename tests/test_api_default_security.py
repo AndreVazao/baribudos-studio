@@ -109,7 +109,7 @@ class ApiDefaultSecurityTests(unittest.TestCase):
                     resolve_storage_path("/etc/passwd")
 
     def test_cors_preflight_rejects_non_local_origin(self) -> None:
-        response = TestClient(studio_app).options(
+        response = TestClient(studio_app, base_url="http://localhost").options(
             "/api/projects",
             headers={
                 "Origin": "https://attacker.example",
