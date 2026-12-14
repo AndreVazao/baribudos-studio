@@ -3,7 +3,8 @@
 ## Authenticated control
 
 - Local engine manager operations remain owner/admin-only in the operation authorization matrix.
-- The service layer additionally requires a server-resolved principal in the current request context. Direct Python calls, startup hooks, and unauthenticated local processes cannot call the process-start/stop functions.
+- The service layer additionally requires a server-resolved principal and the exact operation tag/class from the global authorization matrix. Only the local-engine-manager, local-audio-engine-manager, illustration-generation, illustration-provider, voice-preview and audiobooks operations can reach engine controls; read-only routes cannot.
+- Direct Python calls, startup hooks, and unauthenticated local processes cannot call the process-start/stop functions.
 - Studio startup no longer launches AI/audio engines. Legacy bootstrap functions are non-spawning compatibility shims.
 - Project production services may request an engine only while executing inside an authenticated API request; the API operation matrix must authorize that request before its handler runs.
 
