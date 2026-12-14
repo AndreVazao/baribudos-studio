@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,7 +23,10 @@ class LocalEngineAuthTests(unittest.TestCase):
                 second = local_engine_auth.get_engine_token("coqui_tts")
                 self.assertEqual(first, second)
                 self.assertGreaterEqual(len(first), 40)
-                self.assertEqual((root / "local-engine-tokens.json").stat().st_mode & 0o777, 0o600)
+                if os.name == "posix":
+                    self.assertEqual((root / "local-engine-tokens.json").stat().st_mode & 0o777, 0o600)
+                else:
+                    self.assertTrue((root / "local-engine-tokens.json").is_file())
 
     def test_bearer_and_basic_headers_are_engine_specific(self):
         with patch.object(local_engine_auth, "get_engine_token", side_effect=lambda provider: f"{provider}-secret-token"):
