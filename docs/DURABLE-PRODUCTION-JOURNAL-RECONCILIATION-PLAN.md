@@ -63,7 +63,7 @@ Re-running reconciliation over a terminal/archived journal has no effect. A reso
 
 1. Add journal schema, canonical hashing, safe tree manifests, atomic durable writes, phase transitions, archive/quarantine helpers.
 2. Integrate journal preparation and durable phase transitions into the existing production commit path without changing editorial/provider behavior.
-3. Add deterministic startup reconciliation and call it in FastAPI lifespan after bootstrap, before `start_all()`.
+3. Add deterministic startup reconciliation and call it in FastAPI lifespan after bootstrap, before any background worker or request handler can observe the reconciled state. Local AI/audio engines must not start during application lifespan; they require an authenticated and authorized API operation.
 4. Add crash-point injection seams and recovery tests, including repeated reconciliation and fail-closed tampering.
 5. Run focused journal/atomicity/ledger suites, full relevant backend suite, full GitHub CI and production cloud validation on the exact final SHA.
 6. Obtain independent Muse review of that exact SHA. Keep Draft until complete; then report and stop for André's explicit merge decision.
