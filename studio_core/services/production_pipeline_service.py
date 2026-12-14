@@ -930,7 +930,13 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
     journal = read_journal(journal_path)
     run_id = str(journal["run_id"])
     project_id = str(journal.get("project_id") or "").strip()
-    if not project_id or journal_path.name != run_id + ".json":
+    if (
+        not project_id
+        or "/" in project_id
+        or "\\" in project_id
+        or project_id in {".", ".."}
+        or journal_path.name != run_id + ".json"
+    ):
         raise ProductionJournalError("production_journal_identity_mismatch")
     expected_staging = f"temp/production-staging/{run_id}"
     expected_exports = f"exports/{project_id}"
@@ -1099,7 +1105,11 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
             archive_journal(storage_root, journal_path, "rolled-back")
             if staging_root.exists():
                 evidence_root = storage_root / "temp" / "production-staging-evidence"
-                evidence_root.mkdir(parents=True, exist_ok=True)
+                evidence_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+                try:
+                    os.chmod(evidence_root, 0o700)
+                except OSError:
+                    pass
                 evidence_path = evidence_root / run_id
                 if evidence_path.exists():
                     raise ProductionJournalError("production_journal_evidence_collision")
