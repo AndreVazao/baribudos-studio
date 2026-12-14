@@ -306,7 +306,7 @@ def _prepare_staging_root(run_id: str, project_id: str) -> Path:
             target.mkdir(parents=True, exist_ok=True)
     staged_exports = staging_root / "exports"
     staged_exports.mkdir(parents=True, exist_ok=True)
-    existing_project_exports = storage_root / "exports" / project_id
+    existing_project_exports = resolve_storage_path("exports", project_id)
     if existing_project_exports.is_dir():
         shutil.copytree(existing_project_exports, staged_exports / project_id, dirs_exist_ok=True)
     return staging_root
@@ -332,15 +332,19 @@ def _staged_artifacts(staging_root: Path) -> List[Dict[str, Any]]:
 
 
 def _commit_project_exports(staging_root: Path, project_id: str, run_id: str) -> List[tuple[Path, Path | None]]:
-    staged = staging_root / "exports" / project_id
+    staged = (staging_root / "exports" / project_id).resolve()
+    try:
+        staged.relative_to((staging_root / "exports").resolve())
+    except ValueError as exc:
+        raise ValueError("production_staging_project_path_escape") from exc
     if not staged.is_dir():
         return []
     storage_root = APP_CONFIG.storage_root.expanduser().resolve()
-    destination = storage_root / "exports" / project_id
+    destination = resolve_storage_path("exports", project_id)
     destination.parent.mkdir(parents=True, exist_ok=True)
     backup_root = staging_root / "rollback"
     backup_root.mkdir(parents=True, exist_ok=True)
-    backup = backup_root / f"project-{project_id}"
+    backup = backup_root / "project-exports"
     had_previous = destination.exists()
     if had_previous:
         os.replace(destination, backup)
@@ -356,7 +360,7 @@ def _commit_project_exports(staging_root: Path, project_id: str, run_id: str) ->
 def _rollback_committed_exports(committed: List[tuple[Path, Path | None]], staging_root: Path, project_id: str) -> None:
     for destination, backup in reversed(committed):
         if destination.exists():
-            restore_staging = staging_root / "rollback" / f"failed-new-{project_id}"
+            restore_staging = staging_root / "rollback" / "failed-new-project-exports"
             restore_staging.parent.mkdir(parents=True, exist_ok=True)
             os.replace(destination, restore_staging)
         if backup and backup.exists():
