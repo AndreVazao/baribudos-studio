@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import tempfile
 import threading
 import time
@@ -15,6 +16,8 @@ from studio_core.services.project_write_lock_service import (
     ProjectWriteLockBusy,
     project_write_lock,
     project_write_lock_dependency,
+    project_write_lock_path_dependency,
+    project_write_lock_payload_dependency,
 )
 
 
@@ -78,6 +81,41 @@ class ProjectWriteLockTests(unittest.TestCase):
                         next(dependency)
                     self.assertEqual(raised.exception.status_code, 409)
                     self.assertIn("project_write_lock_busy:project-upload", str(raised.exception.detail))
+
+
+
+    def test_optional_project_upload_dependency_yields_without_lock(self) -> None:
+        dependency = project_write_lock_dependency(None)
+        self.assertIsNone(next(dependency))
+        with self.assertRaises(StopIteration):
+            next(dependency)
+
+    def test_project_path_write_dependency_returns_409_when_busy(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(APP_CONFIG, "storage_root", Path(temp_dir)):
+                with project_write_lock("project-path"):
+                    dependency = project_write_lock_path_dependency("project-path")
+                    with self.assertRaises(HTTPException) as raised:
+                        next(dependency)
+                    self.assertEqual(raised.exception.status_code, 409)
+                    self.assertIn("project_write_lock_busy:project-path", str(raised.exception.detail))
+
+    def test_json_payload_write_dependency_returns_409_when_busy(self) -> None:
+        class RequestStub:
+            async def json(self):
+                return {"project_id": "project-payload"}
+
+        async def enter_dependency():
+            dependency = project_write_lock_payload_dependency(RequestStub())
+            return await anext(dependency)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(APP_CONFIG, "storage_root", Path(temp_dir)):
+                with project_write_lock("project-payload"):
+                    with self.assertRaises(HTTPException) as raised:
+                        asyncio.run(enter_dependency())
+                    self.assertEqual(raised.exception.status_code, 409)
+                    self.assertIn("project_write_lock_busy:project-payload", str(raised.exception.detail))
 
 
     def test_different_projects_do_not_share_a_lock(self) -> None:
