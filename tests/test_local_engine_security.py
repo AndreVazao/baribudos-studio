@@ -40,7 +40,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
                 local_engine_security.resolve_engine_path(root, "comfyui", must_exist=True)
 
     def test_untrusted_provider_metacharacters_never_reach_process_creation(self):
-        with patch.object(local_engine_security, "current_request_principal", return_value=Mock(user_id="owner-1")):
+        with patch.object(local_engine_security, "current_request_principal", return_value=Mock(user_id="owner-1", role="owner")):
             with patch("studio_core.services.local_engine_manager_service._load_local_ai_status", return_value={}):
                 with patch("studio_core.services.local_engine_manager_service.subprocess.Popen") as popen:
                     with self.assertRaises(ValueError):
@@ -99,6 +99,11 @@ class LocalEngineSecurityTests(unittest.TestCase):
                 prepare_engine_speaker_wav("/tmp/voice.wav")
             with self.assertRaises(local_engine_security.LocalEngineSecurityError):
                 move_engine_output_to_studio("/tmp/engine.wav", "/tmp/studio.wav")
+
+    def test_viewer_principal_cannot_control_local_engines(self):
+        with patch.object(local_engine_security, "current_request_principal", return_value=Mock(user_id="viewer-1", role="viewer")):
+            with self.assertRaises(local_engine_security.LocalEngineSecurityError):
+                local_engine_security.require_authenticated_engine_request()
 
 
 if __name__ == "__main__":
