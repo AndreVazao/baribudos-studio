@@ -9,7 +9,7 @@ from studio_core.services.project_route_auth import require_project_path_access
 router = APIRouter(prefix="/final-media", tags=["final-media"])
 
 
-@router.post("/render-video/{project_id}")
+@router.post("/render-video/{project_id}", dependencies=[Depends(project_write_lock_path_dependency)])
 def render_video(project_id: str, _principal=Depends(require_project_path_access)) -> dict:
     try:
         return render_video_from_package(project_id)
