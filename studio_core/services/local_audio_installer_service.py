@@ -9,6 +9,7 @@ from uuid import uuid4
 from studio_core.core.config import resolve_storage_path
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
+from studio_core.services.windows_acl import apply_windows_acl
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
 
@@ -382,6 +383,10 @@ def setup_local_audio_installer(payload: Dict[str, Any] | None = None) -> Dict[s
         _write_script(scripts_root / "setup-local-audio.sh", _linux_setup_sh(paths), executable=True)
         _write_script(scripts_root / "start-coqui-tts.sh", _linux_start_coqui_sh(paths), executable=True)
         _write_script(scripts_root / "start-xtts.sh", _linux_start_xtts_sh(paths), executable=True)
+
+    if os_name == "windows":
+        for key in ("coqui_root", "xtts_root", "models_root", "voices_root", "outputs_root", "scripts_root"):
+            apply_windows_acl(paths[key], recursive=True, directory=True)
 
     espeak_available = _command_exists("espeak-ng") or _command_exists("espeak")
     status = {
