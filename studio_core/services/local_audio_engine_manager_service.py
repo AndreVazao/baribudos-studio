@@ -228,6 +228,7 @@ def move_engine_output_to_studio(source_path: str, destination_path: str | Path)
     except ValueError as exc:
         os.close(source_fd)
         raise ValueError("TTS destination is outside Studio storage.") from exc
+    _assert_no_reparse_components(destination.parent)
     destination.parent.mkdir(parents=True, exist_ok=True)
     _assert_no_reparse_components(destination.parent)
     temporary = destination.with_name(f".{destination.name}.{uuid4().hex}.tmp")
