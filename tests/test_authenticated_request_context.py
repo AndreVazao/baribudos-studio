@@ -5,10 +5,13 @@ import unittest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
+from studio_core.services.operation_authorization import require_operation_authorization
+
 from studio_core.services.auth_principal import (
     AuthenticatedPrincipal,
     current_request_principal,
     get_current_principal,
+    require_api_auth,
     require_roles,
 )
 
@@ -42,6 +45,23 @@ class AuthenticatedRequestContextTests(unittest.TestCase):
         with TestClient(app) as client:
             response = client.get("/context")
         self.assertEqual(response.status_code, 403)
+
+    def test_global_operation_matrix_binds_engine_authorization_context(self):
+        app = FastAPI(dependencies=[Depends(require_operation_authorization)])
+        principal = AuthenticatedPrincipal(user_id="owner-matrix", name="Owner", role="owner")
+        app.dependency_overrides[require_api_auth] = lambda: principal
+
+        @app.post("/api/local-engine-manager/start", tags=["local-engine-manager"])
+        async def engine_route():
+            return {"authorization": current_request_authorization()}
+
+        with TestClient(app) as client:
+            response = client.post("/api/local-engine-manager/start")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["authorization"],
+            ["local-engine-manager", "administration", "/api/local-engine-manager/start"],
+        )
 
 
 if __name__ == "__main__":
