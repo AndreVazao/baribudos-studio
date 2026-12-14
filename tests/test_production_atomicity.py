@@ -333,6 +333,29 @@ class ProductionAtomicityTests(unittest.TestCase):
                 self.assertTrue(Path(rewritten["badge_file_path"]).is_file())
                 self.assertIn("exports/project-badge/age-badges", rewritten["badge_file_path"])
 
+
+    def test_staging_collector_never_signals_a_process_on_any_platform(self):
+        import json
+        import socket
+        import time
+        from studio_core.core.config import APP_CONFIG
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            staging_base = root / "temp" / "production-staging"
+            candidate = staging_base / "stale-run"
+            candidate.mkdir(parents=True)
+            manifest = {
+                "run_id": "stale-run", "project_id": "project-stale", "state": "failed",
+                "pid": 1234, "host": socket.gethostname(), "created_at_epoch": time.time() - 7200,
+            }
+            (candidate / "run-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with patch.object(APP_CONFIG, "storage_root", root), patch.object(pipeline.os, "kill") as process_signal:
+                removed = pipeline.collect_abandoned_production_staging(min_age_seconds=60)
+            process_signal.assert_not_called()
+            self.assertEqual(removed, ["stale-run"])
+
+
     def test_staging_collector_removes_only_stale_abandoned_run(self):
         import json
         import os
