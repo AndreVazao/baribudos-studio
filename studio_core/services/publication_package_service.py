@@ -318,38 +318,22 @@ def _story_origin_validation(project: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": not blocked, "error": blocked[0]["error"] if blocked else "", "blocked_stories": blocked, "provenance_verified": not blocked}
 
 
-def _extract_output_presence(outputs: Dict[str, Any]) -> Dict[str, Any]:
+def _extract_output_presence(outputs: Dict[str, Any], primary_language: str) -> Dict[str, Any]:
     covers = _safe_dict(outputs.get("covers", {}))
     epub = _safe_dict(outputs.get("epub", {}))
     audiobook = _safe_dict(outputs.get("audiobook", {}))
     video = _safe_dict(outputs.get("video", {}))
-    guide = outputs.get("guide")
-
     cover_validation = _validate_artifact(covers.get("file_path"), "cover")
-    epub_validation = {
-        str(language): _validate_artifact(_safe_dict(item).get("file_path"), "epub")
-        for language, item in epub.items()
-    }
-    audiobook_validation = {
-        str(language): _validate_artifact(_safe_dict(item).get("file_path"), "file")
-        for language, item in audiobook.items()
-    }
-    video_validation = {
-        str(language): _validate_artifact(_safe_dict(item).get("file_path"), "file")
-        for language, item in video.items()
-    }
+    epub_validation = {str(language): _validate_artifact(_safe_dict(item).get("file_path"), "epub") for language, item in epub.items()}
+    audiobook_validation = {str(language): _validate_artifact(_safe_dict(item).get("file_path"), "audiobook") for language, item in audiobook.items()}
+    video_validation = {str(language): _validate_artifact(_safe_dict(item).get("file_path"), "video") for language, item in video.items()}
     return {
         "covers": bool(cover_validation["ok"]),
-        "epub": any(item["ok"] for item in epub_validation.values()),
+        "epub": bool(_safe_dict(epub_validation.get(primary_language)).get("ok")),
         "audiobook": any(item["ok"] for item in audiobook_validation.values()),
         "video": any(item["ok"] for item in video_validation.values()),
-        "guide": bool(guide),
-        "artifact_validation": {
-            "covers": cover_validation,
-            "epub": epub_validation,
-            "audiobook": audiobook_validation,
-            "video": video_validation,
-        },
+        "guide": False,
+        "artifact_validation": {"covers": cover_validation, "epub": epub_validation, "audiobook": audiobook_validation, "video": video_validation, "guide": {"ok": False, "error": "guide_format_not_announced_until_verified"}},
     }
 
 
@@ -461,7 +445,8 @@ def build_publication_package(project: Dict[str, Any]) -> Dict[str, Any]:
 
     required_checks = _check_required_fields(commercial)
     recommended_checks = _check_recommended_fields(commercial)
-    output_presence = _extract_output_presence(outputs)
+    primary_language = _normalize_str(project.get("language")) or _normalize_str(runtime.get("default_language")) or "pt-PT"
+    output_presence = _extract_output_presence(outputs, primary_language)
     story_origin = _story_origin_validation(project)
     readiness = _build_readiness(required_checks, recommended_checks, output_presence, story_origin)
 
