@@ -75,6 +75,9 @@ def project_write_lock(project_id: str, *, timeout_seconds: float = 30.0) -> Ite
 def project_write_lock_dependency(project_id: str | None = Form(default=None)):
     """FastAPI dependency used by multipart project-write endpoints."""
     if not str(project_id or "").strip():
+        # Dependencies containing yield must yield even when locking is optional.
+        # Otherwise FastAPI raises RuntimeError("generator didn't yield").
+        yield
         return
     try:
         with project_write_lock(str(project_id), timeout_seconds=0.25):
