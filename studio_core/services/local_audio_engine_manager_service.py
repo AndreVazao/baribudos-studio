@@ -13,7 +13,7 @@ from typing import Any, Dict
 from studio_core.core.config import APP_CONFIG
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
-from studio_core.services.local_engine_security import resolve_engine_path, spawn_fixed_process, validate_loopback_api_url
+from studio_core.services.local_engine_security import resolve_engine_path, secure_engine_directory, validate_engine_install_root, spawn_fixed_process, validate_loopback_api_url
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
 LOCAL_AUDIO_ENGINE_STATE_FILE = "data/local_audio_engine_state.json"
@@ -149,6 +149,10 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
         }
 
     paths = _safe_dict(status.get("paths", {}))
+    root_value = _safe_text(paths.get("root", ""))
+    if not root_value:
+        raise ValueError("Raiz privada de motores de áudio não configurada.")
+    secure_engine_directory(validate_engine_install_root(root_value))
     root_key = "coqui_root" if provider == "coqui_tts" else "xtts_root"
     provider_root = _safe_text(paths.get(root_key, ""))
     if not provider_root:
