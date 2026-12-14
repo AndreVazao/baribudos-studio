@@ -339,7 +339,23 @@ def _extract_output_presence(outputs: Dict[str, Any], primary_language: str) -> 
     video = _safe_dict(outputs.get("video", {}))
     cover_validation = _validate_artifact(covers.get("file_path"), "cover")
     epub_validation = {str(language): _validate_artifact(_safe_dict(item).get("file_path"), "epub") for language, item in epub.items()}
-    audiobook_validation = {str(language): _validate_artifact(_safe_dict(item).get("file_path"), "audiobook") for language, item in audiobook.items()}
+    audiobook_validation = {}
+    for language, raw_item in audiobook.items():
+        item = _safe_dict(raw_item)
+        final_voice_eligible = item.get("final_voice_eligible") is True
+        development_fallback = _normalize_str(item.get("voice_quality_class")).lower() == "development_fallback"
+        provider = _normalize_str(item.get("provider")).lower()
+        if not final_voice_eligible or development_fallback or provider == "system_tts":
+            audiobook_validation[str(language)] = {
+                "ok": False,
+                "path": _normalize_str(item.get("file_path")),
+                "kind": "audiobook",
+                "size_bytes": 0,
+                "sha256": "",
+                "error": "audiobook_voice_not_final_eligible",
+            }
+            continue
+        audiobook_validation[str(language)] = _validate_artifact(item.get("file_path"), "audiobook")
     video_validation = {str(language): _validate_artifact(_safe_dict(item).get("file_path"), "video") for language, item in video.items()}
     return {
         "covers": bool(cover_validation["ok"]),
