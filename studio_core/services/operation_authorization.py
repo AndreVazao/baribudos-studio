@@ -26,7 +26,7 @@ OWNER_ONLY_TAGS = frozenset({
 })
 PROJECT_TAGS = frozenset({
     "projects", "v1-readiness", "age-badges", "audio-cast", "audio-cast-preview", "audiobooks",
-    "covers", "distribution-hub", "ebooks", "editorial-engine",
+    "assets", "covers", "distribution-hub", "ebooks", "editorial-engine",
     "editorial-media", "editorial-production", "factory", "final-media",
     "illustration-assets", "illustration-generation", "illustration-pipeline",
     "illustration-provider", "illustrations", "jobs", "product-credits",
@@ -36,11 +36,10 @@ PROJECT_TAGS = frozenset({
     "voice-preview", "voice-profiles", "website-publisher",
 })
 FAMILY_TAGS = frozenset({
-    "branding-pack", "commerce-groups", "ip-branding", "ip-canons",
+    "branding-pack", "ip-branding", "ip-canons",
     "ip-characters", "ip-creator", "ip-metadata", "ip-palette",
     "marketplace-visuals", "persistent-memory", "saga-loader",
-    "saga-runtime", "saga-visual-sets", "sagas", "sponsors",
-    "sponsorship-scopes", "storefront", "website-bundles",
+    "saga-runtime", "saga-visual-sets", "sagas", "storefront", "website-bundles",
     "website-visual-sets",
 })
 PUBLIC_TAGS = frozenset({"health", "public-assets"})
@@ -69,6 +68,12 @@ def classify_operation(method: str, path: str, tag: str) -> str:
         "generate", "production", "pipeline", "render", "build", "preview",
         "translate", "freeze", "export", "rebuild", "repair", "record",
     )):
+        return "production"
+    if method not in PROJECT_READ_METHODS and tag in {
+        "age-badges", "audio-cast-preview", "audiobooks", "covers", "ebooks",
+        "editorial-media", "editorial-production", "factory", "final-media",
+        "illustration-generation", "illustration-provider", "videos", "voice-preview",
+    }:
         return "production"
     if method in PROJECT_READ_METHODS:
         return "read"
@@ -99,6 +104,10 @@ async def _resolve_project_id(request: Request) -> str:
             raw = (await request.body()).decode("utf-8", errors="strict")
             value = parse_qs(raw, keep_blank_values=False).get("project_id", [""])[0]
             return str(value).strip()
+        elif "multipart/form-data" in content_type:
+            form = await request.form()
+            value = form.get("project_id")
+            return str(value).strip() if value is not None else ""
     except (ValueError, UnicodeDecodeError, RuntimeError):
         return ""
     return ""
@@ -128,6 +137,12 @@ async def require_operation_authorization(
     request.state.authorization_class = operation_class
 
     if tag in PUBLIC_TAGS:
+        return
+    if tag == "public-assets":
+        if path.startswith("/api/public/assets/") and path.endswith("/file"):
+            return
+        if principal.role.strip().lower() not in {"owner", "admin"}:
+            raise HTTPException(status_code=403, detail="Acesso ao registo de assets reservado ao proprietário.")
         return
     if tag in OWNER_ONLY_TAGS:
         if principal.role.strip().lower() not in {"owner", "admin"}:
