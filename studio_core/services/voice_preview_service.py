@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from studio_core.core.config import resolve_storage_path
 from studio_core.core.storage import read_json
-from studio_core.services.local_audio_engine_manager_service import ensure_audio_provider_running
+from studio_core.services.local_audio_engine_manager_service import ensure_audio_provider_running, get_audio_engine_auth_token
 from studio_core.services.voice_library_service import get_voice_sample
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
@@ -109,12 +109,15 @@ def _synthesize_system_tts(text: str, output_path: Path, language: str) -> Dict[
     raise RuntimeError("Nenhum motor TTS local disponível; preview não foi gerado.")
 
 
-def _http_post_json(url: str, payload: Dict[str, Any], timeout: int = 600) -> Dict[str, Any]:
+def _http_post_json(url: str, payload: Dict[str, Any], timeout: int = 600, authorization_token: str = "") -> Dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            **({"Authorization": f"Bearer {authorization_token}"} if authorization_token else {}),
+        },
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as res:
@@ -142,7 +145,11 @@ def _synthesize_http_provider(
     if provider == "xtts" and _safe_text(speaker_wav):
         payload["speaker_wav"] = _safe_text(speaker_wav)
 
-    result = _http_post_json(f"{api_url.rstrip('/')}/synthesize", payload)
+    result = _http_post_json(
+        f"{api_url.rstrip('/')}/synthesize",
+        payload,
+        authorization_token=get_audio_engine_auth_token(provider),
+    )
     if not bool(result.get("ok", False)):
         raise RuntimeError(f"Falha no provider {provider}.")
 
