@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 from uuid import uuid4
 
-from studio_core.core.config import APP_CONFIG, storage_root_context
+from studio_core.core.config import APP_CONFIG, resolve_storage_path, storage_root_context
 from studio_core.core.models import now_iso
 from studio_core.core.storage import append_json_item, read_json, update_json_item
 from studio_core.services.audiobook_service import build_audiobook
