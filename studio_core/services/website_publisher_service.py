@@ -289,13 +289,13 @@ def build_publish_envelope(project_id: str) -> Dict[str, Any]:
     if not project:
         raise ValueError("project_not_found")
 
-    policy = evaluate_project_publication_policy(project)
-    if not bool(policy.get("eligible_for_website_publish", False)):
-        raise ValueError(f"project_not_publishable:{','.join(policy.get('reasons', []))}")
-
     package = build_publication_package(project)
     if not bool(package.get("ready_for_publish", False)):
         raise ValueError("derived_publication_readiness_false")
+
+    policy = evaluate_project_publication_policy(project, current_package=package)
+    if not bool(policy.get("eligible_for_website_publish", False)):
+        raise ValueError(f"project_not_publishable:{','.join(policy.get('reasons', []))}")
     frozen_at = _normalize_text(project.get("publication_package_frozen_at"))
     if not package:
         raise ValueError("publication_package_not_frozen")
