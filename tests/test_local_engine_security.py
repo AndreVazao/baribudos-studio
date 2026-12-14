@@ -150,7 +150,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
         venv_bin = engine_root / "venv" / "bin"
         venv_bin.mkdir(parents=True)
         executable = venv_bin / "python"
-        executable.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+        executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         executable.chmod(0o700)
         (engine_root / "launch.py").write_text("pass", encoding="utf-8")
         status = {"paths": {"root": str(self.storage / "local_ai"), "automatic1111_root": str(engine_root)}}
@@ -219,7 +219,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
         fake_launch = engine / "launch.py"
         marker = self.root / "unauthorized-launch-marker"
         fake_launch.write_text(
-            "from pathlib import Path\\nPath(" + repr(str(marker)) + ").write_text('executed')\\n",
+            "from pathlib import Path\nPath(" + repr(str(marker)) + ").write_text('executed')\n",
             encoding="utf-8",
         )
         with patch.object(ai_runtime_bootstrap, "RUNTIME_DIR", runtime), patch.object(
