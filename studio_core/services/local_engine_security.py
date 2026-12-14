@@ -120,7 +120,7 @@ def secure_engine_directory(path: str | os.PathLike[str]) -> None:
                     raise ValueError("engine_path_reparse_or_symlink")
         return
 
-    system_root = Path(os.environ.get("SystemRoot", r"C:\\Windows"))
+    system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
     whoami = system_root / "System32" / "whoami.exe"
     icacls = system_root / "System32" / "icacls.exe"
     if not whoami.is_file() or not icacls.is_file():
