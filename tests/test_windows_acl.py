@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import tempfile
+import getpass
+import os
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -39,6 +42,27 @@ class WindowsACLTests(unittest.TestCase):
             ), patch.object(windows_acl.subprocess, "run", return_value=completed):
                 with self.assertRaises(OSError):
                     windows_acl.apply_windows_acl(target, directory=True)
+
+    @unittest.skipUnless(os.name == "nt", "Windows DACL integration test.")
+    def test_windows_acl_is_applied_to_directory_and_new_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "private"
+            target.mkdir()
+            (target / "session.db").write_text("test", encoding="utf-8")
+            self.assertTrue(windows_acl.apply_windows_acl(target, recursive=True, directory=True))
+            result = subprocess.run(
+                ["icacls", str(target / "session.db")],
+                shell=False,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            username = getpass.getuser()
+            domain = os.environ.get("USERDOMAIN", "").strip()
+            account = f"{domain}\\{username}" if domain and domain not in {".", "?"} else username
+            self.assertIn(account.lower(), result.stdout.lower())
+            self.assertIn("(F)", result.stdout)
 
 
 if __name__ == "__main__":
