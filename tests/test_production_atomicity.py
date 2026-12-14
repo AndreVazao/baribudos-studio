@@ -9,6 +9,7 @@ from unittest.mock import patch
 from studio_core.services import audiobook_service as audiobook
 from studio_core.services import production_pipeline_service as pipeline
 from studio_core.services import website_bundle_service as bundles
+from studio_core.services import local_audio_installer_service as audio_installer
 from studio_core.core.config import resolve_storage_path
 
 
@@ -88,6 +89,21 @@ class ProductionAtomicityTests(unittest.TestCase):
                         {"project_id": "p1", "project_title": "Teste"},
                     )
             self.assertFalse((Path(temp_dir) / "exports" / "p1" / "audiobooks").exists())
+
+    def test_local_audio_installer_scripts_require_espeak_development_fallback(self) -> None:
+        paths = {
+            "coqui_root": "C:/baribudos/coqui",
+            "xtts_root": "C:/baribudos/xtts",
+        }
+        windows_script = audio_installer._windows_setup_bat(paths)
+        linux_script = audio_installer._linux_setup_sh({
+            "coqui_root": "/tmp/coqui",
+            "xtts_root": "/tmp/xtts",
+        })
+        self.assertIn("where espeak-ng", windows_script)
+        self.assertIn("eSpeak-NG em falta", windows_script)
+        self.assertIn("command -v espeak-ng", linux_script)
+        self.assertIn("fallback TTS de desenvolvimento", linux_script)
 
     def test_bundle_rejects_referenced_project_without_current_readiness(self) -> None:
         group = {
