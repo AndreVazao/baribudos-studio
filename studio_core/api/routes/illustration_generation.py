@@ -13,6 +13,7 @@ from studio_core.services.illustration_generation_service import (
     queue_illustration_generation,
     update_illustration_job,
 )
+from studio_core.services.project_write_lock_service import project_write_lock_dependency, project_write_lock_path_dependency
 from studio_core.services.project_route_auth import (
     assert_project_access,
     require_project_form_access,
@@ -54,7 +55,7 @@ def get_jobs(
     return {"ok": True, "jobs": list_illustration_jobs(project_id)}
 
 
-@router.post("/queue/{project_id}")
+@router.post("/queue/{project_id}", dependencies=[Depends(project_write_lock_path_dependency)])
 def queue_generation(
     project_id: str,
     payload: dict | None = None,
@@ -102,7 +103,7 @@ def patch_job(
         raise HTTPException(status_code=400, detail="Não foi possível atualizar o job.") from exc
 
 
-@router.post("/import")
+@router.post("/import", dependencies=[Depends(project_write_lock_dependency)])
 async def import_generated_image(
     project_id: str = Form(...),
     frame_id: str = Form(...),
