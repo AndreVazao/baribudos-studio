@@ -10,6 +10,9 @@ from PIL import Image
 
 from studio_core.core.config import APP_CONFIG
 from studio_core.services import publication_package_service as packages
+from studio_core.services.story_revision_ledger_service import append_story_revision
+from studio_core.services.story_approval_ledger_service import append_story_approval
+from studio_core.services.story_intake_ledger_service import append_story_intake_record
 
 
 class VerifiedArtifactTests(unittest.TestCase):
@@ -171,6 +174,26 @@ class VerifiedArtifactTests(unittest.TestCase):
         }
 
     def _build_package(self, project: dict) -> dict:
+        project.setdefault("story_revisions", {})
+        candidates = [(project.get("language", "pt-PT"), project.get("story", {}))]
+        candidates.extend((language, item) for language, item in project.get("language_variants", {}).items() if isinstance(item, dict))
+        for language, story in candidates:
+            if not isinstance(story, dict) or not story or project["story_revisions"].get(language):
+                continue
+            provider = story.get("generation_provider") or "test_provider"
+            model = story.get("generation_model") or "test_model"
+            revision = append_story_revision(
+                self.root, story=story, project_id=project["id"], saga_id=project["saga_slug"],
+                story_id=project["id"] + ":" + language, language=language,
+                prompt_version="publication-readiness-test-v1", provider=str(provider), model=str(model),
+                actor_id="test:editor",
+            )
+            append_story_approval(
+                self.root, revision_id=revision["revision_id"], project_id=project["id"],
+                saga_id=project["saga_slug"], language=language, content_sha256=revision["content_sha256"],
+                decision="approve", actor_id="test:editor", actor_role="owner",
+            )
+            project["story_revisions"][language] = revision
         with patch.object(packages, "load_saga_runtime", return_value={
             "metadata": {}, "resolved": {}, "default_language": "pt-PT"
         }), patch.object(packages, "_resolve_typography", return_value={}), \
