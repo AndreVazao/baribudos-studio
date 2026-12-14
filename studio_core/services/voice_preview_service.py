@@ -35,7 +35,7 @@ def _provider_api_url(provider: str) -> str:
     status = _load_local_audio_status()
     providers = _safe_dict(status.get("providers", {}))
     raw = _safe_text(_safe_dict(providers.get(provider, {})).get("api_url", ""))
-    return validate_loopback_api_url(raw) if raw else "
+    return validate_loopback_api_url(raw) if raw else ""
 
 
 def _preview_dir() -> Path:
