@@ -989,7 +989,7 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
             expected_present.append(found is not None)
         if any(expected_present) and not all(expected_present):
             raise ProductionJournalError("production_journal_partial_ledger_commit")
-        ledger_committed = all(expected_present)
+        ledger_committed = bool(expected_revisions) and all(expected_present)
         if expected_revisions and not ledger_committed:
             if not staging_root.exists():
                 raise ProductionJournalError("production_journal_staged_ledger_missing")
