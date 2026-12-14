@@ -61,12 +61,12 @@ def _bearer_token(request: Request) -> str:
     return token.strip()
 
 
-def _try_revoke_user_sessions(manager: SessionManager, user_id: str) -> None:
+def _try_revoke_user_sessions(user_id: str) -> None:
     # The credential_version increment is the authoritative invalidation barrier.
     # Physical deletion is defense in depth; a transient cleanup failure cannot
     # make a prior session valid again.
     try:
-        manager.revoke_user(user_id)
+        _session_manager().revoke_user(user_id)
     except (SessionStoreError, OSError):
         pass
 
@@ -157,7 +157,7 @@ def patch_user(user_id: str, payload: UserPatch) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     if security_changed:
-        _try_revoke_user_sessions(_session_manager(), user_id)
+        _try_revoke_user_sessions(user_id)
     return {"ok": True, "user": public_user(user)}
 
 
@@ -182,7 +182,7 @@ def patch_user_pin(user_id: str, payload: UserPinPatch) -> dict:
 
 
 @router.post("/login")
-def login(payload: LoginPayload, request: Request) -> dict:
+def login(payload: LoginPayload) -> dict:
     name = payload.name.strip().casefold()
     pin = payload.pin.strip()
     if not name or not pin:
