@@ -8,7 +8,7 @@ from pathlib import Path
 import secrets
 from typing import Sequence
 
-from studio_core.services.auth_principal import current_request_principal
+from studio_core.services.auth_principal import current_request_authorization, current_request_principal
 
 
 class LocalEngineSecurityError(PermissionError):
@@ -21,6 +21,17 @@ def require_authenticated_engine_request() -> None:
         raise LocalEngineSecurityError("Local engines can only be controlled by an authenticated API request.")
     if str(principal.role or "").strip().lower() not in {"owner", "admin", "editor", "creator"}:
         raise LocalEngineSecurityError("This authenticated role is not authorized to use local engines.")
+    authorization = current_request_authorization()
+    if authorization is None:
+        raise LocalEngineSecurityError("Local engine control requires an authorized operation-matrix context.")
+    tag, operation_class, _path = authorization
+    allowed_tags = {
+        "local-engine-manager", "local-audio-engine-manager",
+        "illustration-generation", "illustration-provider",
+        "voice-preview", "audiobooks",
+    }
+    if tag not in allowed_tags or operation_class not in {"administration", "production"}:
+        raise LocalEngineSecurityError("The current API operation is not authorized to control local engines.")
 
 
 def _assert_no_reparse_components(path: Path) -> None:
