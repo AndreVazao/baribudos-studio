@@ -257,41 +257,65 @@ def _validate_artifact(file_path: Any, artifact_kind: str = "file") -> Dict[str,
 
 
 def _story_origin_validation(project: Dict[str, Any]) -> Dict[str, Any]:
-    candidates: List[Dict[str, Any]] = []
+    """Require verified positive provenance and a revision-bound editorial approval."""
+    from studio_core.core.config import APP_CONFIG
+
+    candidates: List[tuple[str, Dict[str, Any]]] = []
+    primary_language = _normalize_str(project.get("language")) or "pt-PT"
     story = project.get("story")
     if isinstance(story, dict) and story:
-        candidates.append(story)
-    variants = _safe_dict(project.get("language_variants", {}))
-    candidates.extend(item for item in variants.values() if isinstance(item, dict) and item)
+        candidates.append((primary_language, story))
+    candidates.extend((str(language), item) for language, item in _safe_dict(project.get("language_variants")).items() if isinstance(item, dict) and item)
     if not candidates:
         return {"ok": False, "error": "story_origin_missing", "blocked_stories": []}
 
     blocked: List[Dict[str, str]] = []
-    blocked_engines = {"deterministic_template_fallback", "deterministic_prototype", "template-v1"}
-    blocked_statuses = {"prototype_needs_editorial_review"}
-    for index, item in enumerate(candidates):
-        engine = _normalize_str(item.get("generation_engine")).lower()
-        provider = _normalize_str(item.get("generation_provider")).lower()
-        model = _normalize_str(item.get("generation_model")).lower()
-        status = _normalize_str(item.get("generation_status")).lower()
-        if (
-            engine in blocked_engines
-            or provider in blocked_engines
-            or model in blocked_engines
-            or status in blocked_statuses
-        ):
-            blocked.append({
-                "index": str(index),
-                "engine": engine,
-                "provider": provider,
-                "model": model,
-                "generation_status": status,
-            })
-    return {
-        "ok": not blocked,
-        "error": "prototype_story_origin_not_publishable" if blocked else "",
-        "blocked_stories": blocked,
-    }
+    forbidden = {"deterministic_template_fallback", "deterministic_prototype", "template-v1", "prototype_needs_editorial_review"}
+    source = _safe_dict(project.get("story_source"))
+    provenance = _safe_dict(source.get("provenance"))
+    intake_record: Dict[str, Any] = {}
+    intake_id = _normalize_str(source.get("intake_id"))
+    intake_hash = _normalize_str(source.get("intake_ledger_hash"))
+    if intake_id and intake_hash:
+        try:
+            records = _read_intake_records(Path(APP_CONFIG.storage_root).expanduser().resolve())
+            intake_record = next((item for item in records if item.get("intake_id") == intake_id and item.get("project_id") == _normalize_str(project.get("id")) and item.get("record_hash") == intake_hash and item.get("original_sha256") == _normalize_str(source.get("original_sha256")) and item.get("extracted_text_sha256") == _normalize_str(source.get("extracted_text_sha256")) and item.get("source_asset_id") == _normalize_str(source.get("source_asset_id"))), {})
+            if intake_record and (intake_record.get("origin_type") not in {"baribudos_cross_conversation", "baribudos_external_edition"} or _normalize_str(provenance.get("intake_ledger_hash")) != intake_hash):
+                intake_record = {}
+        except Exception:
+            intake_record = {}
+
+    revisions = _safe_dict(project.get("story_revisions"))
+    for index, (language, candidate) in enumerate(candidates):
+        markers = {_normalize_str(candidate.get(key)).lower() for key in ("generation_engine", "generation_provider", "generation_model", "generation_status")}
+        if markers & forbidden:
+            blocked.append({"index": str(index), "language": language, "error": "prototype_story_origin_not_publishable"})
+            continue
+        revision_meta = _safe_dict(revisions.get(language))
+        revision_id = _normalize_str(revision_meta.get("revision_id"))
+        content_hash = _normalize_str(revision_meta.get("content_sha256"))
+        if not revision_id or not content_hash:
+            blocked.append({"index": str(index), "language": language, "error": "story_revision_provenance_missing"})
+            continue
+        try:
+            revision = get_story_revision(APP_CONFIG.storage_root, revision_id)
+        except Exception:
+            blocked.append({"index": str(index), "language": language, "error": "story_revision_ledger_unverified"})
+            continue
+        if revision.get("project_id") != _normalize_str(project.get("id")) or revision.get("saga_id") != _normalize_str(project.get("saga_slug")) or revision.get("language") != language or revision.get("content_sha256") != content_hash or revision.get("story") != candidate:
+            blocked.append({"index": str(index), "language": language, "error": "story_revision_scope_or_content_mismatch"})
+            continue
+        if not is_story_revision_approved(APP_CONFIG.storage_root, revision_id=revision_id, project_id=_normalize_str(project.get("id")), saga_id=_normalize_str(project.get("saga_slug")), language=language, content_sha256=content_hash, current_story=candidate):
+            blocked.append({"index": str(index), "language": language, "error": "editorial_approval_ledger_missing_or_stale"})
+            continue
+        provider = _normalize_str(revision.get("provider")).lower()
+        model = _normalize_str(revision.get("model")).lower()
+        provider_backed = bool(provider and model and provider not in forbidden | {"deterministic", "template", "fallback", "none"} and model not in forbidden | {"deterministic", "template", "fallback", "none"})
+        imported_origin = bool(intake_record and language == _normalize_str(intake_record.get("language")))
+        if not (provider_backed or imported_origin):
+            blocked.append({"index": str(index), "language": language, "error": "positive_story_provenance_missing"})
+
+    return {"ok": not blocked, "error": blocked[0]["error"] if blocked else "", "blocked_stories": blocked, "provenance_verified": not blocked}
 
 
 def _extract_output_presence(outputs: Dict[str, Any]) -> Dict[str, Any]:
