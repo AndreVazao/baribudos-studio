@@ -293,7 +293,7 @@ def _run_manual_outputs(
     return result
 
 
-def _prepare_staging_root(run_id: str) -> Path:
+def _prepare_staging_root(run_id: str, project_id: str) -> Path:
     storage_root = APP_CONFIG.storage_root.expanduser().resolve()
     staging_root = storage_root / "temp" / "production-staging" / run_id
     staging_root.mkdir(parents=True, exist_ok=False)
@@ -304,7 +304,11 @@ def _prepare_staging_root(run_id: str) -> Path:
             shutil.copytree(source, target, dirs_exist_ok=True)
         else:
             target.mkdir(parents=True, exist_ok=True)
-    (staging_root / "exports").mkdir(parents=True, exist_ok=True)
+    staged_exports = staging_root / "exports"
+    staged_exports.mkdir(parents=True, exist_ok=True)
+    existing_project_exports = storage_root / "exports" / project_id
+    if existing_project_exports.is_dir():
+        shutil.copytree(existing_project_exports, staged_exports / project_id, dirs_exist_ok=True)
     return staging_root
 
 
@@ -403,7 +407,7 @@ def run_production_pipeline(project_id: str, payload: Dict[str, Any] | None = No
     _append_log(logs, f"Runtime carregado: {runtime.get('name', '')} ({runtime.get('slug', '')}).")
 
     try:
-        staging_root = _prepare_staging_root(run_id)
+        staging_root = _prepare_staging_root(run_id, project_id)
         _append_log(logs, "Artefactos direcionados para staging isolado; outputs do projeto permanecem inalterados até ao commit final.")
         with storage_root_context(staging_root):
             if mode == "auto":
