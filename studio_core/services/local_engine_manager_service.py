@@ -51,18 +51,27 @@ def _save_engine_state(state: Dict[str, Any]) -> None:
     write_json(LOCAL_ENGINE_STATE_FILE, state)
 
 
-def _check_http(url: str, provider: str = "") -> bool:
+def _http_status(url: str, authorization: str) -> int:
+    req = urllib.request.Request(url, headers={"Authorization": authorization}, method="GET")
     try:
-        headers = {}
-        token = _ENGINE_TOKENS.get(provider)
-        if token:
-            encoded = base64.b64encode(f"baribudos:{token}".encode("utf-8")).decode("ascii")
-            headers["Authorization"] = f"Basic {encoded}"
-        req = urllib.request.Request(url, headers=headers, method="GET")
-        with urllib.request.urlopen(req, timeout=5) as res:
-            return 200 <= getattr(res, "status", 200) < 500
+        with urllib.request.urlopen(req, timeout=5) as response:
+            return int(getattr(response, "status", 200))
+    except urllib.error.HTTPError as exc:
+        return int(exc.code)
     except Exception:
+        return 0
+
+
+def _check_http(url: str, provider: str = "") -> bool:
+    token = _ENGINE_TOKENS.get(provider)
+    if not token:
         return False
+    valid = base64.b64encode(f"baribudos:{token}".encode("utf-8")).decode("ascii")
+    invalid = base64.b64encode(b"baribudos:invalid-probe-token").decode("ascii")
+    valid_status = _http_status(url, f"Basic {valid}")
+    invalid_status = _http_status(url, f"Basic {invalid}")
+    # A running but unauthenticated upstream must never be accepted as our engine.
+    return 200 <= valid_status < 400 and invalid_status == 401
 
 
 def _provider_runtime_url(provider: str, status: Dict[str, Any]) -> str:
