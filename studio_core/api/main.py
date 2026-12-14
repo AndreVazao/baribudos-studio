@@ -90,6 +90,7 @@ from studio_core.api.routes.website_visual_set_reconcile import router as websit
 from studio_core.api.routes.website_visual_sets import router as website_visual_sets_router
 from studio_core.core.config import APP_CONFIG, is_loopback_bind_host, resolve_project_path
 from studio_core.services.auth_principal import require_api_auth
+from studio_core.services.operation_authorization import require_operation_authorization
 from studio_core.services.ai_runtime_bootstrap import start_all
 from studio_core.services.bootstrap_service import bootstrap_system
 from studio_core.services.persistent_memory_service import initialize_memory_core
@@ -118,7 +119,7 @@ app = FastAPI(
     title=APP_CONFIG.app_name,
     version=APP_CONFIG.app_version,
     lifespan=lifespan,
-    dependencies=[Depends(require_api_auth)],
+    dependencies=[Depends(require_api_auth), Depends(require_operation_authorization)],
     # Interactive API documentation and the complete OpenAPI schema are
     # disabled by default; they are not anonymous local network surfaces.
     docs_url=None,
