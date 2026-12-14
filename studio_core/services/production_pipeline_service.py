@@ -313,20 +313,21 @@ def _prepare_staging_root(run_id: str, project_id: str) -> Path:
 
 
 def _staged_artifacts(staging_root: Path) -> List[Dict[str, Any]]:
-    export_root = staging_root / "exports"
     artifacts: List[Dict[str, Any]] = []
-    if not export_root.exists():
-        return artifacts
-    for path in sorted(export_root.rglob("*")):
-        if path.is_file():
-            try:
-                artifacts.append({
-                    "staged_path": str(path),
-                    "relative_path": path.relative_to(export_root).as_posix(),
-                    "size_bytes": path.stat().st_size,
-                })
-            except OSError:
-                artifacts.append({"staged_path": str(path), "relative_path": "", "size_bytes": 0})
+    for area_name in ("exports", "rollback"):
+        area_root = staging_root / area_name
+        if not area_root.exists():
+            continue
+        for path in sorted(area_root.rglob("*")):
+            if path.is_file():
+                try:
+                    artifacts.append({
+                        "staged_path": str(path),
+                        "relative_path": f"{area_name}/{path.relative_to(area_root).as_posix()}",
+                        "size_bytes": path.stat().st_size,
+                    })
+                except OSError:
+                    artifacts.append({"staged_path": str(path), "relative_path": "", "size_bytes": 0})
     return artifacts
 
 
