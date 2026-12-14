@@ -11,6 +11,7 @@ from typing import Any, Dict
 
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
+from studio_core.services.local_engine_security import require_authenticated_engine_request, resolve_engine_path, spawn_fixed_argv
 
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
 LOCAL_ENGINE_STATE_FILE = "data/local_engine_state.json"
@@ -89,45 +90,30 @@ def is_provider_running(provider: str) -> Dict[str, Any]:
     }
 
 
-def _script_path_for_provider(provider: str, status: Dict[str, Any]) -> Path:
+def _engine_command(provider: str, status: Dict[str, Any]) -> tuple[list[str], Path, dict[str, str]]:
     paths = _safe_dict(status.get("paths", {}))
-    scripts_root = Path(_safe_text(paths.get("scripts_root", "")))
-
-    if _is_windows():
-        if provider == "automatic1111":
-            return scripts_root / "start-automatic1111.bat"
-        return scripts_root / "start-comfyui.bat"
-
+    root_raw = _safe_text(paths.get("root", ""))
+    if not root_raw:
+        raise ValueError("Raiz de instalação local inválida.")
+    root = Path(root_raw).expanduser()
+    if provider == "stable_diffusion":
+        engine_root = resolve_engine_path(root, "comfyui")
+        python = resolve_engine_path(engine_root, "venv", "Scripts" if _is_windows() else "bin", "python.exe" if _is_windows() else "python")
+        entry = resolve_engine_path(engine_root, "main.py")
+        outputs = resolve_engine_path(root, "outputs")
+        env = os.environ.copy()
+        env["COMFYUI_OUTPUT_DIRECTORY"] = str(outputs)
+        return [str(python), str(entry), "--listen", "127.0.0.1", "--port", "8188"], engine_root, env
     if provider == "automatic1111":
-        return scripts_root / "start-automatic1111.sh"
-    return scripts_root / "start-comfyui.sh"
-
-
-def _spawn_process(script_path: Path) -> subprocess.Popen:
-    if not script_path.exists():
-        raise FileNotFoundError(f"Script não encontrado: {script_path}")
-
-    if _is_windows():
-        return subprocess.Popen(
-            ["cmd", "/c", str(script_path)],
-            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            cwd=str(script_path.parent),
-        )
-
-    return subprocess.Popen(
-        [str(script_path)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        stdin=subprocess.DEVNULL,
-        cwd=str(script_path.parent),
-        start_new_session=True,
-    )
+        engine_root = resolve_engine_path(root, "automatic1111")
+        python = resolve_engine_path(engine_root, "venv", "Scripts" if _is_windows() else "bin", "python.exe" if _is_windows() else "python")
+        entry = resolve_engine_path(engine_root, "launch.py")
+        return [str(python), str(entry), "--api", "--listen", "--port", "7860"], engine_root, os.environ.copy()
+    raise ValueError("Provider inválido para arranque local.")
 
 
 def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
+    require_authenticated_engine_request()
     provider = _safe_text(provider)
     if provider not in {"stable_diffusion", "automatic1111"}:
         raise ValueError("Provider inválido para arranque local.")
@@ -145,8 +131,8 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
     if not status:
         raise ValueError("Local AI ainda não foi configurada.")
 
-    script_path = _script_path_for_provider(provider, status)
-    process = _spawn_process(script_path)
+    argv, working_directory, environment = _engine_command(provider, status)
+    process = spawn_fixed_argv(argv, cwd=working_directory, env=environment)
 
     started = time.time()
     while time.time() - started < timeout_seconds:
@@ -157,7 +143,7 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
             state[provider] = {
                 "started_at": now_iso(),
                 "pid": process.pid,
-                "script_path": str(script_path),
+                "working_directory": str(working_directory),
                 "running": True,
             }
             _save_engine_state(state)
@@ -190,6 +176,7 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
 
 
 def ensure_provider_running(provider: str) -> Dict[str, Any]:
+    require_authenticated_engine_request()
     info = is_provider_running(provider)
     if info.get("running", False):
         return {
@@ -210,12 +197,16 @@ def ensure_provider_running(provider: str) -> Dict[str, Any]:
 
 
 def stop_provider(provider: str) -> Dict[str, Any]:
+    require_authenticated_engine_request()
     provider = _safe_text(provider)
     state = _load_engine_state()
     provider_state = _safe_dict(state.get(provider, {}))
-    pid = provider_state.get("pid")
+    try:
+        pid = int(provider_state.get("pid", 0))
+    except (TypeError, ValueError):
+        pid = 0
 
-    if not pid:
+    if pid < 1:
         return {
             "ok": False,
             "provider": provider,
@@ -227,6 +218,7 @@ def stop_provider(provider: str) -> Dict[str, Any]:
         if _is_windows():
             subprocess.run(
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
+                shell=False,
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
