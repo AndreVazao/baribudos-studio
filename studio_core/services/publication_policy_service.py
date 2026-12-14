@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from studio_core.services.publication_package_service import build_publication_package
 from studio_core.services.website_contract_validator import validate_project_website_contract
 
 
@@ -17,10 +18,18 @@ def evaluate_project_publication_policy(project: Dict[str, Any]) -> Dict[str, An
     project = _safe_dict(project)
     reasons: List[str] = []
 
-    ready_for_publish = bool(project.get("ready_for_publish", False))
-    if not ready_for_publish:
-        reasons.append("ready_for_publish_false")
+    legacy_ready_for_publish = bool(project.get("ready_for_publish", False))
+    try:
+        current_package = build_publication_package(project)
+        derived_ready_for_publish = bool(current_package.get("ready_for_publish", False))
+    except Exception:
+        current_package = {}
+        derived_ready_for_publish = False
+        reasons.append("current_publication_readiness_evaluation_failed")
+    if not derived_ready_for_publish:
+        reasons.append("derived_publication_readiness_false")
 
+    ready_for_publish = derived_ready_for_publish
     publication_package = _safe_dict(project.get("publication_package", {}))
     has_frozen_package = bool(publication_package)
     if not has_frozen_package:
@@ -42,7 +51,8 @@ def evaluate_project_publication_policy(project: Dict[str, Any]) -> Dict[str, An
     }
 
     try:
-        contract = validate_project_website_contract(project)
+        contract_project = {**project, "publication_package": current_package}
+        contract = validate_project_website_contract(contract_project)
     except Exception:
         reasons.append("website_contract_validation_failed")
     else:
@@ -65,6 +75,8 @@ def evaluate_project_publication_policy(project: Dict[str, Any]) -> Dict[str, An
         "ok": True,
         "project_id": _safe_text(project.get("id")),
         "ready_for_publish": ready_for_publish,
+        "legacy_ready_for_publish": legacy_ready_for_publish,
+        "derived_ready_for_publish": derived_ready_for_publish,
         "has_frozen_package": has_frozen_package,
         "publication_package_frozen_at": frozen_at,
         "contract": {
