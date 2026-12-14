@@ -10,9 +10,12 @@
 ## Process invocation
 
 - Engine launch commands are authored by the service from a fixed provider allowlist.
+- ComfyUI is launched behind a server-authored bearer-auth middleware; Automatic1111 receives API and UI Basic authentication; Coqui/XTTS FastAPI endpoints require bearer authentication.
+- Engine credentials are generated per provider, stored in the private root with restrictive filesystem permissions/ACLs, and never written to logs or command-line arguments. Studio clients send the appropriate Authorization header.
 - Windows .bat launch wrappers and cmd /c are not used to start engines.
 - Launch uses the installed virtual-environment Python executable, a fixed entrypoint/module, and fixed loopback host/port arguments with shell=False.
 - User/provider values are validated against exact allowlists and never interpolated into a command string.
+- TTS servers generate output filenames themselves; request bodies cannot select arbitrary output paths. XTTS speaker files must be beneath the engine-managed voices root. Studio copies voice samples from its approved voice library and transfers generated audio from the engine outputs root into Studio storage using handle-relative, no-reparse file opens.
 - Stop operations accept only a positive integer PID read from engine state and invoke taskkill with a fixed argv list and shell=False.
 
 ## Filesystem boundary
@@ -32,4 +35,4 @@
 
 ## Explicit limitation
 
-These controls authenticate Studio's process-management API and protect Studio-managed files. They do not prove that third-party engine HTTP servers themselves enforce bearer authentication against every other process running under the same Windows account. Engine endpoints remain loopback-bound by their launch arguments/configuration. A same-account local process may still be able to connect to a loopback engine port unless the engine provides its own authentication or an OS-level isolation boundary. Do not describe that stronger isolation as complete until independently verified.
+The third-party engine HTTP APIs now require bearer/Basic authentication, and all Studio callers send those credentials. This blocks an ordinary local process that does not possess the engine credential. However, the credential file and child-process environment are protected by the current Windows account's ACL, not by a distinct per-process identity. Another process running as the same Windows account may be able to read the credential file or inspect the child process environment, then authenticate to the engine. ACLs do isolate other OS accounts; they do not isolate processes that share the same account. Strong same-account isolation requires a separate restricted OS identity/service boundary and Windows-specific validation. That setup is not performed by this PR and remains a blocker to claiming the full 'no unauthenticated local process' guarantee.
