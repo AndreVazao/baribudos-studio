@@ -207,7 +207,8 @@ def _validate_artifact(file_path: Any, artifact_kind: str = "file") -> Dict[str,
             ffmpeg = shutil.which("ffmpeg")
             if not ffmpeg:
                 raise ValueError("media_decoder_unavailable")
-            decode = subprocess.run([ffmpeg, "-v", "error", "-i", str(resolved), "-map", f"0:{required_stream}:0", "-f", "null", "-"], capture_output=True, text=True, timeout=120, check=False)
+            stream_specifier = "a" if required_stream == "audio" else "v"
+            decode = subprocess.run([ffmpeg, "-v", "error", "-i", str(resolved), "-map", f"0:{stream_specifier}:0", "-f", "null", "-"], capture_output=True, text=True, timeout=120, check=False)
             if decode.returncode != 0:
                 raise ValueError("media_decode_failed")
         elif artifact_kind == "epub":
