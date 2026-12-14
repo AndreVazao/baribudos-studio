@@ -212,6 +212,59 @@ class ProductionTransactionJournalTests(unittest.TestCase):
             self.assertEqual(len(pipeline._read_verified_ledger_records(self.root)), 1)
 
 
+    def test_rollback_marker_with_old_project_fields_is_accepted_and_archived(self) -> None:
+        with patch.object(APP_CONFIG, "storage_root", self.root):
+            journal_path = self._journal("swap_started")
+            self.backup_exports.parent.mkdir(parents=True)
+            self.live_exports.rename(self.backup_exports)
+            self.backup_exports.rename(self.live_exports)
+            marked_project = {
+                **self.old_project,
+                "production": {
+                    "state": "failed",
+                    "reconciliation": {
+                        "journal_id": "run-journal",
+                        "outcome": "restored_previous_state",
+                    },
+                },
+                "updated_at": "2026-12-14T12:00:00Z",
+            }
+            (self.root / "data" / "projects.json").write_text(json.dumps([marked_project]), encoding="utf-8")
+
+            result = pipeline.reconcile_incomplete_production_transactions()
+            self.assertEqual(result[0]["outcome"], "restored_previous_state")
+            self.assertFalse(journal_path.exists())
+            self.assertEqual((self.live_exports / "book.epub").read_bytes(), b"old-export")
+            self.assertTrue((self.root / "temp" / "production-staging-evidence" / "run-journal").is_dir())
+
+    def test_rollback_marker_with_adulterated_project_field_fails_closed(self) -> None:
+        with patch.object(APP_CONFIG, "storage_root", self.root):
+            journal_path = self._journal("swap_started")
+            marked_project = {
+                **self.old_project,
+                "title": "Manually adulterated title",
+                "production": {
+                    "state": "failed",
+                    "reconciliation": {
+                        "journal_id": "run-journal",
+                        "outcome": "restored_previous_state",
+                    },
+                },
+                "updated_at": "2026-12-14T12:00:00Z",
+            }
+            (self.root / "data" / "projects.json").write_text(json.dumps([marked_project]), encoding="utf-8")
+            live_before = (self.live_exports / "book.epub").read_bytes()
+            staging_before = (self.stage_exports / "book.epub").read_bytes()
+
+            with self.assertRaisesRegex(ProductionJournalError, "rollback marker does not prove old project fields"):
+                pipeline.reconcile_incomplete_production_transactions()
+
+            self.assertTrue(journal_path.exists())
+            self.assertEqual((self.live_exports / "book.epub").read_bytes(), live_before)
+            self.assertEqual((self.stage_exports / "book.epub").read_bytes(), staging_before)
+            self.assertFalse((self.root / "temp" / "production-staging-evidence" / "run-journal").exists())
+            self.assertTrue(self.stage.exists())
+
     def test_rollback_reconciliation_is_idempotent_after_metadata_before_archive(self) -> None:
         with patch.object(APP_CONFIG, "storage_root", self.root):
             journal_path = self._journal("swap_started")
