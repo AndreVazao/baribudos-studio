@@ -13,7 +13,7 @@ from typing import Any, Dict
 
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
-from studio_core.services.local_engine_security import resolve_engine_path, spawn_fixed_process, validate_loopback_api_url
+from studio_core.services.local_engine_security import resolve_engine_path, secure_engine_directory, spawn_fixed_process, validate_engine_install_root, validate_loopback_api_url
 
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
 LOCAL_ENGINE_STATE_FILE = "data/local_engine_state.json"
@@ -138,6 +138,10 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
         raise ValueError("Local AI ainda não foi configurada.")
 
     paths = _safe_dict(status.get("paths", {}))
+    root_value = _safe_text(paths.get("root", ""))
+    if not root_value:
+        raise ValueError("Raiz privada de motores não configurada.")
+    secure_engine_directory(validate_engine_install_root(root_value))
     root_key = "comfyui_root" if provider == "stable_diffusion" else "automatic1111_root"
     provider_root = _safe_text(paths.get(root_key, ""))
     if not provider_root:
