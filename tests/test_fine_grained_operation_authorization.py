@@ -74,6 +74,10 @@ class FineGrainedAuthorizationTests(unittest.TestCase):
             response = self.client.post("/api/story-source/foreign?user_role=owner&user_id=another-user")
         self.assertEqual(response.status_code, 403)
 
+    def test_readiness_route_is_not_misclassified_as_publication_action(self):
+        from studio_core.services.operation_authorization import classify_operation
+        self.assertEqual(classify_operation("GET", "/api/publish-readiness/project-1", "publish-readiness"), "read")
+
     def test_editor_cannot_publish_externally_even_on_owned_project(self):
         with patch("studio_core.services.project_route_auth.read_json", return_value=[
             {"id": "owned", "created_by": "editor-1"}
@@ -101,6 +105,9 @@ class LiveRoutePolicyCoverageTests(unittest.TestCase):
     def test_every_registered_api_route_has_exactly_one_explicit_policy_tag(self):
         from studio_core.api.main import app
 
+        self.assertFalse(OWNER_ONLY_TAGS & FAMILY_TAGS)
+        self.assertFalse(OWNER_ONLY_TAGS & PROJECT_TAGS)
+        self.assertFalse(FAMILY_TAGS & PROJECT_TAGS)
         known = OWNER_ONLY_TAGS | PROJECT_TAGS | FAMILY_TAGS | PUBLIC_TAGS | {"public-assets"}
         for route in app.routes:
             if not isinstance(route, APIRoute) or not route.path.startswith("/api/"):

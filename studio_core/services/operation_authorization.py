@@ -40,9 +40,8 @@ PROJECT_TAGS = frozenset({
 FAMILY_TAGS = frozenset({
     "ip-branding", "ip-canons",
     "ip-characters", "ip-creator", "ip-metadata", "ip-palette",
-    "marketplace-visuals", "persistent-memory", "saga-loader",
-    "saga-runtime", "saga-visual-sets", "sagas", "storefront", "website-bundles",
-    "website-visual-sets",
+    "saga-loader",
+    "saga-runtime", "saga-visual-sets", "sagas",
 })
 PUBLIC_TAGS = frozenset({"health"})
 
@@ -64,7 +63,8 @@ def classify_operation(method: str, path: str, tag: str) -> str:
     lowered = str(path or "").lower()
     if tag in OWNER_ONLY_TAGS:
         return "administration"
-    if any(token in lowered for token in PUBLISH_ACTIONS):
+    path_segments = {segment for segment in lowered.strip("/").split("/") if segment}
+    if path_segments.intersection(PUBLISH_ACTIONS):
         return "publication"
     if any(token in lowered for token in (
         "generate", "production", "pipeline", "render", "build", "preview",
