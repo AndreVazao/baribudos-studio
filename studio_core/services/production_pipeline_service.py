@@ -1030,7 +1030,11 @@ def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = F
                 or phase in {"exports_swapped", "metadata_committed", "ledger_committed", "resolved_commit"}
             )
         )
-        rollback_proven = rollback_marker_applied or (
+        rollback_proven = (
+            rollback_marker_applied
+            and live_hash == old_hash
+            and not ledger_committed
+        ) or (
             live_hash == old_hash
             and current_project_hash == old_project_hash
             and not ledger_committed
