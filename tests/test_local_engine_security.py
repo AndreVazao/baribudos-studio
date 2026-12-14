@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from studio_core.core.config import APP_CONFIG
 from studio_core.services.local_engine_security import resolve_engine_path, spawn_fixed_process
-from studio_core.services import local_engine_manager_service
+from studio_core.services import local_engine_manager_service, local_audio_engine_manager_service, local_audio_installer_service
 from studio_core.services.auth_principal import require_api_auth
 from fastapi import HTTPException, Request
 
@@ -87,6 +87,46 @@ class LocalEngineSecurityTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             require_api_auth(request, credentials=None)
         self.assertEqual(raised.exception.status_code, 401)
+
+
+    def test_internal_ensure_never_spawns_a_process(self):
+        with patch.object(local_engine_manager_service, "is_provider_running", return_value={"running": False}), patch.object(
+            local_engine_manager_service, "start_provider"
+        ) as start:
+            result = local_engine_manager_service.ensure_provider_running("automatic1111")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "engine_start_requires_authenticated_api")
+        start.assert_not_called()
+
+    def test_audio_server_requires_ephemeral_bearer_token(self):
+        token = "test-engine-token"
+        with patch.dict(os.environ, {"BARIBUDOS_STORAGE_ROOT": str(self.storage), "BARIBUDOS_ENGINE_TOKEN": token}):
+            namespace = {}
+            exec(compile(local_audio_installer_service._coqui_server_py(), "<coqui-server>", "exec"), namespace)
+        with self.assertRaises(HTTPException) as raised:
+            namespace["_require_engine_auth"](None)
+        self.assertEqual(raised.exception.status_code, 401)
+        namespace["_require_engine_auth"](f"Bearer {token}")
+
+    def test_audio_server_rejects_output_traversal_and_external_paths(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.storage / "exports").mkdir()
+        with patch.dict(os.environ, {"BARIBUDOS_STORAGE_ROOT": str(self.storage), "BARIBUDOS_ENGINE_TOKEN": "secret"}):
+            namespace = {}
+            exec(compile(local_audio_installer_service._coqui_server_py(), "<coqui-server>", "exec"), namespace)
+        with self.assertRaises(HTTPException):
+            namespace["_authorized_storage_path"](str(self.storage / ".." / "outside" / "output.wav"))
+        with self.assertRaises(HTTPException):
+            namespace["_authorized_storage_path"](str(outside / "output.wav"))
+        self.assertEqual(
+            namespace["_authorized_storage_path"](str(self.storage / "exports" / "output.wav")),
+            self.storage / "exports" / "output.wav",
+        )
+
+    def test_comfyui_is_fail_closed_until_authenticated_gateway_exists(self):
+        with self.assertRaisesRegex(ValueError, "gateway IPC autenticado"):
+            local_engine_manager_service.start_provider("stable_diffusion")
 
 
 if __name__ == "__main__":
