@@ -343,6 +343,8 @@ def ensure_audio_provider_running(provider: str) -> Dict[str, Any]:
 def stop_audio_provider(provider: str) -> Dict[str, Any]:
     require_authenticated_engine_request()
     provider = _safe_text(provider)
+    if provider not in {"coqui_tts", "xtts", "system_tts"}:
+        raise ValueError("Provider de áudio inválido para paragem local.")
     state = _load_state()
     provider_state = _safe_dict(state.get(provider, {}))
     try:
