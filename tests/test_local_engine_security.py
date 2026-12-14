@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 from studio_core.services import local_engine_security
 from studio_core.services.local_engine_manager_service import _engine_command, start_provider
+from studio_core.services.local_audio_engine_manager_service import prepare_engine_speaker_wav, move_engine_output_to_studio
 from studio_core.services import ai_runtime_bootstrap
 
 
@@ -91,6 +92,13 @@ class LocalEngineSecurityTests(unittest.TestCase):
             "started": False,
             "reason": "explicit_authenticated_api_required",
         })
+
+    def test_tts_file_handoff_rejects_calls_without_api_principal(self):
+        with patch.object(local_engine_security, "current_request_principal", return_value=None):
+            with self.assertRaises(local_engine_security.LocalEngineSecurityError):
+                prepare_engine_speaker_wav("/tmp/voice.wav")
+            with self.assertRaises(local_engine_security.LocalEngineSecurityError):
+                move_engine_output_to_studio("/tmp/engine.wav", "/tmp/studio.wav")
 
 
 if __name__ == "__main__":
