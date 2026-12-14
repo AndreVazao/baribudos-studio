@@ -11,6 +11,7 @@ from typing import Any, Dict
 
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
+from studio_core.services.local_engine_security import require_authenticated_engine_request, resolve_engine_path, spawn_fixed_argv
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
 LOCAL_AUDIO_ENGINE_STATE_FILE = "data/local_audio_engine_state.json"
@@ -111,49 +112,29 @@ def get_local_audio_engine_status() -> Dict[str, Any]:
     return result
 
 
-def _script_path(provider: str, status: Dict[str, Any]) -> Path:
+def _audio_engine_command(provider: str, status: Dict[str, Any]) -> tuple[list[str], Path, dict[str, str]]:
     paths = _safe_dict(status.get("paths", {}))
-    scripts_root = Path(_safe_text(paths.get("scripts_root", "")))
-
-    if _is_windows():
-        if provider == "coqui_tts":
-            return scripts_root / "start-coqui-tts.bat"
-        if provider == "xtts":
-            return scripts_root / "start-xtts.bat"
-    else:
-        if provider == "coqui_tts":
-            return scripts_root / "start-coqui-tts.sh"
-        if provider == "xtts":
-            return scripts_root / "start-xtts.sh"
-
-    return Path("")
-
-
-def _spawn(script_path: Path) -> subprocess.Popen:
-    if not script_path.exists():
-        raise FileNotFoundError(f"Script não encontrado: {script_path}")
-
-    if _is_windows():
-        return subprocess.Popen(
-            ["cmd", "/c", str(script_path)],
-            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            cwd=str(script_path.parent),
-        )
-
-    return subprocess.Popen(
-        [str(script_path)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        stdin=subprocess.DEVNULL,
-        cwd=str(script_path.parent),
-        start_new_session=True,
-    )
+    root_raw = _safe_text(paths.get("root", ""))
+    if not root_raw:
+        raise ValueError("Raiz de instalação de áudio inválida.")
+    root = Path(root_raw).expanduser()
+    if provider not in {"coqui_tts", "xtts"}:
+        raise ValueError("Provider de áudio inválido para arranque local.")
+    engine_root = resolve_engine_path(root, provider)
+    python = resolve_engine_path(engine_root, "venv", "Scripts" if _is_windows() else "bin", "python.exe" if _is_windows() else "python")
+    module_name = "server_coqui:app" if provider == "coqui_tts" else "server_xtts:app"
+    port = "8020" if provider == "coqui_tts" else "8030"
+    env = os.environ.copy()
+    env["BARIBUDOS_AUDIO_MODELS_ROOT"] = str(resolve_engine_path(root, "models"))
+    env["BARIBUDOS_AUDIO_OUTPUTS_ROOT"] = str(resolve_engine_path(root, "outputs"))
+    if provider == "xtts":
+        env["BARIBUDOS_AUDIO_VOICES_ROOT"] = str(resolve_engine_path(root, "voices"))
+    argv = [str(python), "-m", "uvicorn", module_name, "--host", "127.0.0.1", "--port", port]
+    return argv, engine_root, env
 
 
 def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
+    require_authenticated_engine_request()
     provider = _safe_text(provider)
     if provider not in {"coqui_tts", "xtts"}:
         raise ValueError("Provider de áudio inválido para arranque local.")
@@ -172,8 +153,8 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
             "running": True,
         }
 
-    script_path = _script_path(provider, status)
-    process = _spawn(script_path)
+    argv, working_directory, environment = _audio_engine_command(provider, status)
+    process = spawn_fixed_argv(argv, cwd=working_directory, env=environment)
 
     started = time.time()
     while time.time() - started < timeout_seconds:
@@ -185,7 +166,7 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
             state[provider] = {
                 "started_at": now_iso(),
                 "pid": process.pid,
-                "script_path": str(script_path),
+                "working_directory": str(working_directory),
                 "running": True,
             }
             _save_state(state)
@@ -217,6 +198,7 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
 
 
 def ensure_audio_provider_running(provider: str) -> Dict[str, Any]:
+    require_authenticated_engine_request()
     if provider == "system_tts":
         status = get_local_audio_engine_status()
         info = _safe_dict(_safe_dict(status.get("providers", {})).get("system_tts", {}))
@@ -248,12 +230,16 @@ def ensure_audio_provider_running(provider: str) -> Dict[str, Any]:
 
 
 def stop_audio_provider(provider: str) -> Dict[str, Any]:
+    require_authenticated_engine_request()
     provider = _safe_text(provider)
     state = _load_state()
     provider_state = _safe_dict(state.get(provider, {}))
-    pid = provider_state.get("pid")
+    try:
+        pid = int(provider_state.get("pid", 0))
+    except (TypeError, ValueError):
+        pid = 0
 
-    if not pid:
+    if pid < 1:
         return {
             "ok": False,
             "provider": provider,
@@ -265,6 +251,7 @@ def stop_audio_provider(provider: str) -> Dict[str, Any]:
         if _is_windows():
             subprocess.run(
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
+                shell=False,
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
