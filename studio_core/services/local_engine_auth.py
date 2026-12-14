@@ -45,6 +45,7 @@ def _private_root() -> Path:
     root.mkdir(parents=True, exist_ok=True)
     _assert_no_reparse(root)
     resolved = root.resolve(strict=True)
+    _assert_no_reparse(APP_CONFIG.storage_root.expanduser())
     storage = APP_CONFIG.storage_root.expanduser().resolve()
     try:
         resolved.relative_to(storage)
