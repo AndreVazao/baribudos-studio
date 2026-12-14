@@ -153,6 +153,13 @@ jobs:
           python -c "import json, os; p=os.path.join(os.environ['RUNNER_TEMP'], 'studio-fastapi-route-manifest.json'); m=json.load(open(p, encoding='utf-8')); mounts=[r for r in m['non_api_http_surface']['routes'] if r['path']=='/storage']; assert not mounts, 'Private storage root must never be mounted as a public StaticFiles route'"
           cat "$RUNNER_TEMP/studio-fastapi-route-manifest.md" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Generate complete per-operation authorization matrix
+        run: |
+          python -m scripts.export_studio_authorization_matrix \
+            --json-output "$RUNNER_TEMP/studio-operation-authorization-matrix.json" \
+            --markdown-output "$RUNNER_TEMP/studio-operation-authorization-matrix.md"
+          cat "$RUNNER_TEMP/studio-operation-authorization-matrix.md" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload route authorization evidence
         uses: actions/upload-artifact@v4
         with:
@@ -162,3 +169,5 @@ jobs:
             ${{ runner.temp }}/studio-route-inventory.json
             ${{ runner.temp }}/studio-fastapi-route-manifest.md
             ${{ runner.temp }}/studio-fastapi-route-manifest.json
+            ${{ runner.temp }}/studio-operation-authorization-matrix.md
+            ${{ runner.temp }}/studio-operation-authorization-matrix.json
