@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import nullcontext
 import json
 import os
 import shutil
@@ -790,7 +791,7 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
                         "last_error": str(exc)[:1000],
                         "last_error_at": now_iso(),
                     })
-                    _reconcile_one_production_journal(transaction_journal_path)
+                    _reconcile_one_production_journal(transaction_journal_path, lock_held=True)
                 except Exception as recovery_error:
                     try:
                         if transaction_journal_path.exists():
@@ -922,7 +923,7 @@ def _upsert_reconciled_run(record: Dict[str, Any]) -> None:
         append_json_item(PRODUCTION_RUNS_FILE, record)
 
 
-def _reconcile_one_production_journal(journal_path: Path) -> Dict[str, Any]:
+def _reconcile_one_production_journal(journal_path: Path, *, lock_held: bool = False) -> Dict[str, Any]:
     storage_root = APP_CONFIG.storage_root.expanduser().resolve()
     journal = read_journal(journal_path)
     run_id = str(journal["run_id"])
@@ -956,7 +957,7 @@ def _reconcile_one_production_journal(journal_path: Path) -> Dict[str, Any]:
     ):
         raise ProductionJournalError("production_journal_revision_manifest_invalid")
 
-    with project_write_lock(project_id):
+    with (nullcontext() if lock_held else project_write_lock(project_id)):
         current_project = _get_project(project_id)
         if not current_project:
             raise ProductionJournalError("production_journal_project_missing")
@@ -1001,7 +1002,7 @@ def _reconcile_one_production_journal(journal_path: Path) -> Dict[str, Any]:
             and (
                 ledger_committed
                 or not expected_revisions
-                or (staging_root.exists() and stage_manifest["sha256"] in {new_hash, "absent"})
+                or staging_root.exists()
             )
             and (
                 old_hash != new_hash
