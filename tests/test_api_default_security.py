@@ -119,6 +119,23 @@ class ApiDefaultSecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertNotIn("access-control-allow-origin", response.headers)
 
+    def test_main_app_authenticates_api_by_default_and_keeps_health_public(self) -> None:
+        client = TestClient(studio_app, base_url="http://localhost")
+        health = client.get("/api/health")
+        protected = client.get(
+            "/api/projects/project-1/media",
+            params={"path": "outputs/story.mp4"},
+        )
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(protected.status_code, 401)
+
+    def test_main_app_rejects_non_local_host_header(self) -> None:
+        response = TestClient(studio_app, base_url="http://localhost").get(
+            "/api/health",
+            headers={"Host": "attacker.example"},
+        )
+        self.assertEqual(response.status_code, 403)
+
     def test_cors_policy_accepts_only_explicit_loopback_origins(self) -> None:
         for origin in (
             "http://localhost:5173",
