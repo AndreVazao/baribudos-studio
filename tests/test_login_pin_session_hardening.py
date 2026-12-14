@@ -174,5 +174,25 @@ class LoginPinSessionHardeningTests(unittest.TestCase):
         self.assertEqual(self.manager.check_login_lockout("Andre"), 0)
 
 
+    def test_unknown_account_uses_dummy_pbkdf2_verification(self):
+        with patch.object(users, "_session_manager", return_value=self.manager), patch.object(
+            users, "list_json_items", return_value=[]
+        ), patch.object(users, "verify_pin", wraps=verify_pin) as verify:
+            with self.assertRaises(HTTPException) as raised:
+                users.login(users.LoginPayload(name="not-a-user", pin="wrong-pin"))
+        self.assertEqual(raised.exception.status_code, 401)
+        verify.assert_called_once_with("wrong-pin", users._DUMMY_PIN_HASH)
+
+    def test_inactive_account_uses_dummy_pbkdf2_verification(self):
+        inactive = {**self.user, "is_active": False}
+        with patch.object(users, "_session_manager", return_value=self.manager), patch.object(
+            users, "list_json_items", return_value=[inactive]
+        ), patch.object(users, "verify_pin", wraps=verify_pin) as verify:
+            with self.assertRaises(HTTPException) as raised:
+                users.login(users.LoginPayload(name="Andre", pin="wrong-pin"))
+        self.assertEqual(raised.exception.status_code, 401)
+        verify.assert_called_once_with("wrong-pin", users._DUMMY_PIN_HASH)
+
+
 if __name__ == "__main__":
     unittest.main()
