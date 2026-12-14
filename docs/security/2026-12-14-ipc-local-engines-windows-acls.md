@@ -9,7 +9,8 @@ This draft closes the remaining local-engine boundary work only where the implem
 - Tauri exposes only the three native session-keyring commands (`get`, `set`, `clear`); it does not expose arbitrary filesystem or process execution commands. The desktop WebView CSP now restricts script sources and permits only the local Studio API and Tauri IPC as connection targets.
 
 - Local engine start/stop routes remain owner/admin-only and are subject to the application-wide bearer-session gate and operation authorization matrix.
-- Internal illustration, audiobook and voice-preview services may inspect an engine, but their `ensure` calls no longer start processes. Process creation is reserved for the authenticated engine-manager API.
+- FastAPI lifespan does not call `start_all()` or any engine launcher. The legacy `ai_runtime_bootstrap.start_all()` name is retained only for compatibility and is observation-only; it never creates directories or processes. The bootstrap only reports runtime directory/process presence.
+- Internal illustration, audiobook and voice-preview services may inspect an engine, but their `ensure` calls no longer start processes. Process creation is reserved for the authenticated, operation-authorized engine-manager API.
 - Process creation uses a fixed executable and argument vector, `shell=False`, a fixed working directory and no command string interpolation.
 - Engine providers are selected from a closed allowlist. Parameters supplied by clients are never appended to process arguments.
 - Automatic1111 starts with a fresh per-process Basic-auth credential. The credential remains in the Studio process memory and is used by the Studio client for API requests.
@@ -33,6 +34,8 @@ This draft closes the remaining local-engine boundary work only where the implem
 
 ## Required negative tests
 
+- Real FastAPI lifespan with a fake `ai_runtime/stable_diffusion/launch.py` present does not execute it and does not spawn any process.
+- Authenticated owner request to the engine start API still dispatches to the manager service.
 - Anonymous request to the engine start API is rejected.
 - Provider strings containing shell metacharacters are rejected before process creation.
 - Process creation is fixed-argv and shell-free.
