@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
 from pathlib import Path
 from typing import Sequence
 
@@ -36,6 +37,8 @@ def _assert_no_reparse_components(path: Path) -> None:
 def resolve_engine_path(root: str | Path, *parts: str, must_exist: bool = True) -> Path:
     """Resolve a fixed child path beneath an install root without traversing links."""
     raw_root = Path(root).expanduser()
+    if any(part in {"..", "."} for part in raw_root.parts) or "\\x00" in os.fspath(raw_root):
+        raise LocalEngineSecurityError("Engine installation root contains traversal components.")
     if not raw_root.is_absolute():
         raise LocalEngineSecurityError("Engine installation root must be absolute.")
     _assert_no_reparse_components(raw_root)
@@ -57,14 +60,14 @@ def spawn_fixed_argv(argv: Sequence[str], *, cwd: Path, env: dict[str, str]):
     require_authenticated_engine_request()
     if not argv or any(not isinstance(value, str) or not value for value in argv):
         raise LocalEngineSecurityError("Invalid fixed engine command.")
-    return __import__("subprocess").Popen(
+    return subprocess.Popen(
         list(argv),
         cwd=str(cwd),
         env=env,
         shell=False,
-        stdin=__import__("subprocess").DEVNULL,
-        stdout=__import__("subprocess").DEVNULL,
-        stderr=__import__("subprocess").DEVNULL,
-        creationflags=getattr(__import__("subprocess"), "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0,
         start_new_session=os.name != "nt",
     )
