@@ -526,6 +526,7 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
     committed: List[tuple[Path, Path | None]] = []
     project_metadata_committed = False
     production_run_recorded = False
+    revision_ledger_commit_state = "not_started"
 
     mode = str(payload.get("mode", "auto")).strip().lower()
     if mode not in {"auto", "manual"}:
@@ -644,11 +645,15 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
         })
         production_run_recorded = True
         if staging_root:
+            revision_ledger_commit_state = "committing"
             commit_staged_story_revisions(
                 APP_CONFIG.storage_root.expanduser().resolve(),
                 staging_root,
                 project_id=project_id,
             )
+            revision_ledger_commit_state = "committed"
+        else:
+            revision_ledger_commit_state = "not_required"
         try:
             update_json_item(
                 PRODUCTION_RUNS_FILE,
@@ -725,7 +730,7 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
             "logs": logs,
             "partial_artifacts": partial_artifacts,
             "staging_cleanup_ok": cleanup_ok,
-            "revision_ledger_commit": "failed_or_not_committed",
+            "revision_ledger_commit": "commit_outcome_uncertain" if revision_ledger_commit_state == "committing" else ("failed_or_not_committed" if revision_ledger_commit_state == "not_started" else revision_ledger_commit_state),
             "created_at": now_iso(),
         }
         if production_run_recorded:
@@ -738,7 +743,7 @@ def _run_production_pipeline_locked(project_id: str, payload: Dict[str, Any] | N
                     "logs": logs,
                     "partial_artifacts": partial_artifacts,
                     "staging_cleanup_ok": cleanup_ok,
-                    "revision_ledger_commit": "failed_or_not_committed",
+                    "revision_ledger_commit": "commit_outcome_uncertain" if revision_ledger_commit_state == "committing" else ("failed_or_not_committed" if revision_ledger_commit_state == "not_started" else revision_ledger_commit_state),
                     "updated_at": now_iso(),
                 },
             )
