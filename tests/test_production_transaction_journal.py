@@ -185,9 +185,9 @@ class ProductionTransactionJournalTests(unittest.TestCase):
     def test_crash_after_metadata_before_ledger_replays_staged_revision(self) -> None:
         with patch.object(APP_CONFIG, "storage_root", self.root):
             expected, new_project = self._prepare_staged_revision()
+            self._journal("metadata_committed", expected_revisions=expected, new_project=new_project)
             self._simulate_completed_export_swap()
             (self.root / "data" / "projects.json").write_text(json.dumps([new_project]), encoding="utf-8")
-            self._journal("metadata_committed", expected_revisions=expected, new_project=new_project)
 
             first = pipeline.reconcile_incomplete_production_transactions()
             self.assertEqual(first[0]["outcome"], "completed_commit")
