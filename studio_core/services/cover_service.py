@@ -123,7 +123,8 @@ def build_cover(
         saga_id=saga_id,
         age_range=age_range,
         language=language,
-        output_name=f"{_safe_name(saga_id)}_{_safe_name(age_range)}_{_safe_name(language)}.png"
+        output_name=f"{_safe_name(saga_id)}_{_safe_name(age_range)}_{_safe_name(language)}.png",
+        project_id=project_id,
     )
 
     _paste_scaled(cover, brand_assets.get("series_logo"), (220, 40, 1380, 250))
