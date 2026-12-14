@@ -3,12 +3,26 @@ from __future__ import annotations
 
 import getpass
 import os
+import stat
 import subprocess
 from pathlib import Path
 
 
 def _is_windows() -> bool:
     return os.name == "nt"
+
+
+def _assert_no_reparse(path: Path) -> None:
+    absolute = Path(os.path.abspath(os.fspath(path.expanduser())))
+    cursor = Path(absolute.anchor)
+    for component in absolute.parts[1:]:
+        cursor = cursor / component
+        try:
+            metadata = cursor.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(metadata.st_mode) or int(getattr(metadata, "st_file_attributes", 0)) & 0x400:
+            raise OSError("ACL target cannot traverse links or reparse points.")
 
 
 def apply_windows_acl(path: str | Path, *, recursive: bool = False, directory: bool = False) -> bool:
@@ -20,6 +34,7 @@ def apply_windows_acl(path: str | Path, *, recursive: bool = False, directory: b
     if not _is_windows():
         return False
     target = Path(path).expanduser()
+    _assert_no_reparse(target)
     if not target.exists():
         raise OSError("ACL target does not exist.")
     username = getpass.getuser().strip()
