@@ -93,11 +93,15 @@ from studio_core.services.auth_principal import require_api_auth
 from studio_core.services.operation_authorization import require_operation_authorization
 from studio_core.services.bootstrap_service import bootstrap_system
 from studio_core.services.ai_runtime_bootstrap import observe_runtime
+from studio_core.services.local_engine_manager_service import reconcile_managed_engines_after_restart, shutdown_managed_engines
 from studio_core.services.persistent_memory_service import initialize_memory_core
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Recover only processes recorded by the manager's PID/create-time/entrypoint
+    # ledger. A previous Studio instance must not leave an engine behind.
+    reconcile_managed_engines_after_restart()
     bootstrap_system()
     # Resolve interrupted production transactions before any background worker
     # or request handler can observe a mixed export/metadata/ledger state.
@@ -108,7 +112,12 @@ async def lifespan(app: FastAPI):
     # Startup records runtime presence only. Engine processes may start only
     # through authenticated, operation-authorized manager routes after login.
     app.state.ai_runtime_status = observe_runtime()
-    yield
+    try:
+        yield
+    finally:
+        # A managed engine is part of the Studio lifecycle, not a detached
+        # background service. Refuse a silent shutdown if termination is unproven.
+        shutdown_managed_engines()
 
 
 if not is_loopback_bind_host(APP_CONFIG.host):
