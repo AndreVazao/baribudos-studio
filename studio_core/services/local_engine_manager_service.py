@@ -129,6 +129,8 @@ def _terminate_managed_process(provider_state: Dict[str, Any], timeout: float = 
     script_path = _safe_text(provider_state.get("script_path"))
     create_time = provider_state.get("process_create_time")
     if not pid:
+        if provider_state.get("running"):
+            return {"ok": False, "stopped": False, "reason": "managed_process_pid_missing"}
         return {"ok": True, "stopped": True, "already_stopped": True}
     if not script_path or create_time is None:
         return {"ok": False, "stopped": False, "reason": "managed_process_identity_missing"}
@@ -166,7 +168,11 @@ def _terminate_managed_process(provider_state: Dict[str, Any], timeout: float = 
 def _mark_stopped(state: Dict[str, Any], provider: str, provider_state: Dict[str, Any]) -> None:
     state[provider] = {
         **provider_state,
+        "last_pid": provider_state.get("pid") or provider_state.get("last_pid"),
+        "pid": None,
+        "process_create_time": None,
         "running": False,
+        "starting": False,
         "stopped_at": now_iso(),
         "orphaned": False,
     }
@@ -289,10 +295,14 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
     }
     # Persist ownership immediately after spawn, before health polling. If the
     # Studio exits mid-startup, its next lifetime can still identify and stop it.
-    _save_engine_state(state)
+    try:
+        _save_engine_state(state)
+    except Exception:
+        _ENGINE_TOKENS.pop(provider, None)
+        _terminate_managed_process(state[provider])
+        raise
 
     started = time.time()
-    health_url = f"{_provider_runtime_url(provider, status).rstrip('/')}{_provider_health_path(provider)}"
     while time.time() - started < timeout_seconds:
         time.sleep(1)
         if is_provider_running(provider).get("running", False):
