@@ -247,7 +247,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
             }) as start, patch.object(studio_api, "bootstrap_system"), patch.object(
                 studio_api, "initialize_memory_core"
             ), patch("studio_core.services.production_pipeline_service.reconcile_incomplete_production_transactions"):
-                with TestClient(studio_api.app) as client:
+                with TestClient(studio_api.app, base_url="http://127.0.0.1") as client:
                     response = client.post(
                         "/api/local-engine-manager/start",
                         json={"provider": "automatic1111"},
