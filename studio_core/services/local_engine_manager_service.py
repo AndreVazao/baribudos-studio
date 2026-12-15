@@ -117,8 +117,10 @@ def _process_identity(pid: int, expected_script: str, expected_create_time: floa
             return False
         if abs(float(process.create_time()) - float(expected_create_time)) > 0.02:
             return False
-        expected = os.path.normcase(os.path.abspath(expected_script))
         command = process.cmdline()
+        if ":app" in expected_script:
+            return expected_script in command
+        expected = os.path.normcase(os.path.abspath(expected_script))
         return any(os.path.normcase(os.path.abspath(item)) == expected for item in command if item)
     except Exception:
         return False
@@ -213,6 +215,8 @@ def reconcile_managed_engines_after_restart() -> Dict[str, Any]:
             raise RuntimeError(f"Não foi possível reconciliar o motor {provider}: {result.get('reason')}")
         _mark_stopped(state, provider, provider_state)
         results[provider] = {"stopped": True}
+    from studio_core.services.local_audio_engine_manager_service import reconcile_audio_engines_after_restart
+    results["audio"] = reconcile_audio_engines_after_restart()
     return results
 
 
@@ -225,7 +229,7 @@ def shutdown_managed_engines() -> Dict[str, Any]:
         if not provider_state.get("running") and not provider_state.get("pid"):
             _ENGINE_TOKENS.pop(provider, None)
             continue
-        result = _terminate_managed_process(provider)
+        result = _terminate_managed_process(provider_state)
         _ENGINE_TOKENS.pop(provider, None)
         if not result.get("ok"):
             state[provider] = {**provider_state, "orphaned": True, "stop_error": result.get("reason", "unknown")}
@@ -233,6 +237,8 @@ def shutdown_managed_engines() -> Dict[str, Any]:
             raise RuntimeError(f"Fecho recusado: motor {provider} não parou de forma comprovada ({result.get('reason')}).")
         _mark_stopped(state, provider, provider_state)
         results[provider] = {"stopped": True}
+    from studio_core.services.local_audio_engine_manager_service import shutdown_audio_engines
+    results["audio"] = shutdown_audio_engines()
     return results
 
 
