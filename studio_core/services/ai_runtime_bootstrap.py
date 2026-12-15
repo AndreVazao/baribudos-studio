@@ -1,81 +1,57 @@
 from __future__ import annotations
 
-import subprocess
-import sys
-import time
+"""Observation-only bootstrap for optional local AI runtimes.
+
+This module deliberately never creates subprocesses. Engine lifecycle changes
+belong to authenticated and operation-authorized API routes.
+"""
+
+import os
 from pathlib import Path
+from typing import Any
 
 RUNTIME_DIR = Path("ai_runtime")
 
-def _log(msg: str):
-    print(f"[AI_RUNTIME] {msg}")
 
-def ensure_runtime():
-    RUNTIME_DIR.mkdir(exist_ok=True)
+def _log(message: str) -> None:
+    print(f"[AI_RUNTIME] {message}")
+
+
+def ensure_runtime() -> None:
+    """Observe the configured runtime directory without creating it."""
+    if RUNTIME_DIR.is_dir():
+        _log("Diretório de runtime local disponível")
+    else:
+        _log("Runtime local ainda não configurado")
+
 
 def _is_process_running(name: str) -> bool:
+    """Read-only process observation; failures are treated as unknown/offline."""
     try:
         import psutil
-        for p in psutil.process_iter(["name", "cmdline"]):
-            if name.lower() in " ".join(p.info.get("cmdline") or []).lower():
+        target = name.casefold()
+        for process in psutil.process_iter(["name", "cmdline"]):
+            command = " ".join(process.info.get("cmdline") or []).casefold()
+            process_name = (process.info.get("name") or "").casefold()
+            if target in command or target == process_name:
                 return True
-    except:
-        pass
+    except Exception:
+        return False
     return False
 
-def start_stable_diffusion():
-    path = RUNTIME_DIR / "stable_diffusion"
 
-    if not path.exists():
-        _log("Stable Diffusion não instalado")
-        return
-
-    if _is_process_running("launch.py"):
-        _log("Stable Diffusion já em execução")
-        return
-
-    _log("A iniciar Stable Diffusion...")
-    subprocess.Popen(
-        [sys.executable, "launch.py"],
-        cwd=str(path),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL
-    )
-
-def start_whisper():
-    if _is_process_running("whisper"):
-        _log("Whisper já em execução")
-        return
-
-    _log("A iniciar Whisper...")
-    subprocess.Popen(
-        [sys.executable, "-m", "whisper"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL
-    )
-
-def start_tts():
-    if _is_process_running("tts"):
-        _log("TTS já em execução")
-        return
-
-    _log("A iniciar TTS...")
-    subprocess.Popen(
-        [sys.executable, "-m", "tts"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL
-    )
-
-def start_all():
-    _log("Bootstrap IA iniciado")
+def observe_runtime() -> dict[str, Any]:
+    """Return runtime presence without starting, stopping or modifying processes."""
     ensure_runtime()
+    return {
+        "configured": RUNTIME_DIR.is_dir(),
+        "stable_diffusion_running": _is_process_running("launch.py"),
+        "whisper_running": _is_process_running("whisper"),
+        "tts_running": _is_process_running("tts"),
+    }
 
-    start_stable_diffusion()
-    time.sleep(2)
 
-    start_whisper()
-    time.sleep(1)
-
-    start_tts()
-
-    _log("Bootstrap IA concluído")
+def start_all() -> dict[str, Any]:
+    """Backward-compatible name; intentionally observation-only."""
+    _log("Bootstrap IA em modo apenas observação; nenhum processo será iniciado")
+    return observe_runtime()

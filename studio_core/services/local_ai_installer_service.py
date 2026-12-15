@@ -10,6 +10,7 @@ from uuid import uuid4
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
 from studio_core.core.config import resolve_storage_path
+from studio_core.services.local_engine_security import secure_engine_directory, validate_engine_install_root
 
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
 
@@ -265,22 +266,23 @@ def _initial_status(paths: Dict[str, str], os_name: str) -> Dict[str, Any]:
 
 def setup_local_ai_installer(payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = payload or {}
-    install_root = Path(str(payload.get("install_root", "")).strip() or _default_install_root()).expanduser().resolve()
+    install_root = validate_engine_install_root(str(payload.get("install_root", "")).strip() or _default_install_root())
     os_name = _detect_os()
     paths = _build_paths(install_root)
 
     _ensure_dirs(paths)
+    secure_engine_directory(install_root)
 
     scripts_root = Path(paths["scripts_root"])
 
     if os_name == "windows":
         _write_script(scripts_root / "setup-local-ai.bat", _build_windows_setup_bat(paths))
-        _write_script(scripts_root / "start-comfyui.bat", _build_windows_start_comfy_bat(paths))
-        _write_script(scripts_root / "start-automatic1111.bat", _build_windows_start_a1111_bat(paths))
+        (scripts_root / "start-comfyui.bat").unlink(missing_ok=True)
+        (scripts_root / "start-automatic1111.bat").unlink(missing_ok=True)
     else:
         _write_script(scripts_root / "setup-local-ai.sh", _build_linux_setup_sh(paths), executable=True)
-        _write_script(scripts_root / "start-comfyui.sh", _build_linux_start_comfy_sh(paths), executable=True)
-        _write_script(scripts_root / "start-automatic1111.sh", _build_linux_start_a1111_sh(paths), executable=True)
+        (scripts_root / "start-comfyui.sh").unlink(missing_ok=True)
+        (scripts_root / "start-automatic1111.sh").unlink(missing_ok=True)
 
     status = _initial_status(paths, os_name)
     write_json(LOCAL_AI_STATUS_FILE, status)

@@ -9,6 +9,7 @@ from uuid import uuid4
 from studio_core.core.config import resolve_storage_path
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
+from studio_core.services.local_engine_security import secure_engine_directory, validate_engine_install_root
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
 
@@ -201,11 +202,13 @@ python -m uvicorn server_xtts:app --host 127.0.0.1 --port 8030
 def _coqui_server_py() -> str:
     return """from __future__ import annotations
 
+import hmac
 import os
+import stat
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 try:
@@ -213,10 +216,49 @@ try:
 except Exception:
     TTS = None
 
-app = FastAPI(title="Baribudos Coqui TTS")
+app = FastAPI(title="Baribudos Coqui TTS", docs_url=None, redoc_url=None, openapi_url=None)
 
-MODELS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ".")).expanduser().resolve()
-OUTPUTS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ".")).expanduser().resolve()
+STORAGE_ROOT = Path(os.getenv("BARIBUDOS_STORAGE_ROOT", "")).expanduser().resolve()
+
+
+def _require_engine_auth(authorization: str | None) -> None:
+    expected = os.getenv("BARIBUDOS_ENGINE_TOKEN", "")
+    scheme, _, supplied = str(authorization or "").partition(" ")
+    if not expected or scheme.lower() != "bearer" or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Autenticação do motor necessária.")
+
+
+def _authorized_storage_path(raw: str) -> Path:
+    value = str(raw or "").strip()
+    if not value or not STORAGE_ROOT.is_absolute():
+        raise HTTPException(status_code=400, detail="Caminho de armazenamento inválido.")
+    if any(part == ".." for part in value.replace("\\\\", "/").split("/")):
+        raise HTTPException(status_code=400, detail="Traversal recusado.")
+    candidate = Path(value).expanduser()
+    if not candidate.is_absolute() or candidate.is_symlink():
+        raise HTTPException(status_code=400, detail="Caminho absoluto autorizado obrigatório.")
+    cursor = Path(candidate.anchor)
+    for component in candidate.parent.parts[1:]:
+        cursor = cursor / component
+        if not cursor.exists():
+            raise HTTPException(status_code=400, detail="Diretoria de destino inexistente.")
+        attributes = getattr(cursor.lstat(), "st_file_attributes", 0)
+        if cursor.is_symlink() or attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+            raise HTTPException(status_code=400, detail="Symlink/reparse point recusado.")
+    parent = candidate.parent.resolve(strict=True)
+    try:
+        parent.relative_to(STORAGE_ROOT)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Caminho fora do armazenamento autorizado.") from None
+    if candidate.exists():
+        attributes = getattr(candidate.lstat(), "st_file_attributes", 0)
+        if candidate.is_symlink() or attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+            raise HTTPException(status_code=400, detail="Ficheiro reparse recusado.")
+    return parent / candidate.name
+
+
+MODELS_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ""))
+OUTPUTS_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ""))
 OUTPUTS_ROOT.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_MODEL = os.getenv("BARIBUDOS_COQUI_MODEL", "tts_models/en/ljspeech/tacotron2-DDC")
@@ -246,13 +288,20 @@ def docs_ping():
     return {"ok": True, "engine": "coqui_tts", "model": DEFAULT_MODEL}
 
 
+@app.get("/health/auth")
+def authenticated_health(authorization: str | None = Header(default=None)):
+    _require_engine_auth(authorization)
+    return {"ok": True}
+
+
 @app.post("/synthesize")
-def synthesize(payload: SynthesizePayload):
+def synthesize(payload: SynthesizePayload, authorization: str | None = Header(default=None)):
+    _require_engine_auth(authorization)
     text = str(payload.text or "").strip()
     if not text:
         raise HTTPException(status_code=400, detail="Texto vazio.")
 
-    output_path = Path(payload.output_path).expanduser().resolve() if payload.output_path else OUTPUTS_ROOT / f"{uuid4()}.wav"
+    output_path = _authorized_storage_path(payload.output_path) if payload.output_path else _authorized_storage_path(str(OUTPUTS_ROOT / f"{uuid4()}.wav"))
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -272,11 +321,13 @@ def synthesize(payload: SynthesizePayload):
 def _xtts_server_py() -> str:
     return """from __future__ import annotations
 
+import hmac
 import os
+import stat
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 try:
@@ -284,11 +335,50 @@ try:
 except Exception:
     TTS = None
 
-app = FastAPI(title="Baribudos XTTS")
+app = FastAPI(title="Baribudos XTTS", docs_url=None, redoc_url=None, openapi_url=None)
 
-MODELS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ".")).expanduser().resolve()
-OUTPUTS_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ".")).expanduser().resolve()
-VOICES_ROOT = Path(os.getenv("BARIBUDOS_AUDIO_VOICES_ROOT", ".")).expanduser().resolve()
+STORAGE_ROOT = Path(os.getenv("BARIBUDOS_STORAGE_ROOT", "")).expanduser().resolve()
+
+
+def _require_engine_auth(authorization: str | None) -> None:
+    expected = os.getenv("BARIBUDOS_ENGINE_TOKEN", "")
+    scheme, _, supplied = str(authorization or "").partition(" ")
+    if not expected or scheme.lower() != "bearer" or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Autenticação do motor necessária.")
+
+
+def _authorized_storage_path(raw: str) -> Path:
+    value = str(raw or "").strip()
+    if not value or not STORAGE_ROOT.is_absolute():
+        raise HTTPException(status_code=400, detail="Caminho de armazenamento inválido.")
+    if any(part == ".." for part in value.replace("\\\\", "/").split("/")):
+        raise HTTPException(status_code=400, detail="Traversal recusado.")
+    candidate = Path(value).expanduser()
+    if not candidate.is_absolute() or candidate.is_symlink():
+        raise HTTPException(status_code=400, detail="Caminho absoluto autorizado obrigatório.")
+    cursor = Path(candidate.anchor)
+    for component in candidate.parent.parts[1:]:
+        cursor = cursor / component
+        if not cursor.exists():
+            raise HTTPException(status_code=400, detail="Diretoria de destino inexistente.")
+        attributes = getattr(cursor.lstat(), "st_file_attributes", 0)
+        if cursor.is_symlink() or attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+            raise HTTPException(status_code=400, detail="Symlink/reparse point recusado.")
+    parent = candidate.parent.resolve(strict=True)
+    try:
+        parent.relative_to(STORAGE_ROOT)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Caminho fora do armazenamento autorizado.") from None
+    if candidate.exists():
+        attributes = getattr(candidate.lstat(), "st_file_attributes", 0)
+        if candidate.is_symlink() or attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+            raise HTTPException(status_code=400, detail="Ficheiro reparse recusado.")
+    return parent / candidate.name
+
+
+MODELS_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_MODELS_ROOT", ""))
+OUTPUTS_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_OUTPUTS_ROOT", ""))
+VOICES_ROOT = _authorized_storage_path(os.getenv("BARIBUDOS_AUDIO_VOICES_ROOT", ""))
 OUTPUTS_ROOT.mkdir(parents=True, exist_ok=True)
 VOICES_ROOT.mkdir(parents=True, exist_ok=True)
 
@@ -320,6 +410,12 @@ def docs_ping():
     return {"ok": True, "engine": "xtts", "model": DEFAULT_MODEL}
 
 
+@app.get("/health/auth")
+def authenticated_health(authorization: str | None = Header(default=None)):
+    _require_engine_auth(authorization)
+    return {"ok": True}
+
+
 @app.post("/synthesize")
 def synthesize(payload: SynthesizePayload):
     text = str(payload.text or "").strip()
@@ -331,8 +427,8 @@ def synthesize(payload: SynthesizePayload):
 
     speaker_wav = str(payload.speaker_wav or "").strip()
     if speaker_wav:
-        speaker_path = Path(speaker_wav).expanduser().resolve()
-        if not speaker_path.exists():
+        speaker_path = _authorized_storage_path(speaker_wav)
+        if not speaker_path.is_file():
             raise HTTPException(status_code=400, detail="speaker_wav nao encontrado.")
     else:
         speaker_path = None
@@ -362,10 +458,11 @@ def synthesize(payload: SynthesizePayload):
 
 def setup_local_audio_installer(payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = payload or {}
-    root = Path(str(payload.get("install_root", "")).strip() or _default_install_root()).expanduser().resolve()
+    root = validate_engine_install_root(str(payload.get("install_root", "")).strip() or _default_install_root())
     os_name = _detect_os()
     paths = _build_paths(root)
     _ensure_dirs(paths)
+    secure_engine_directory(root)
 
     scripts_root = Path(paths["scripts_root"])
     coqui_root = Path(paths["coqui_root"])
@@ -376,12 +473,12 @@ def setup_local_audio_installer(payload: Dict[str, Any] | None = None) -> Dict[s
 
     if os_name == "windows":
         _write_script(scripts_root / "setup-local-audio.bat", _windows_setup_bat(paths))
-        _write_script(scripts_root / "start-coqui-tts.bat", _windows_start_coqui_bat(paths))
-        _write_script(scripts_root / "start-xtts.bat", _windows_start_xtts_bat(paths))
+        (scripts_root / "start-coqui-tts.bat").unlink(missing_ok=True)
+        (scripts_root / "start-xtts.bat").unlink(missing_ok=True)
     else:
         _write_script(scripts_root / "setup-local-audio.sh", _linux_setup_sh(paths), executable=True)
-        _write_script(scripts_root / "start-coqui-tts.sh", _linux_start_coqui_sh(paths), executable=True)
-        _write_script(scripts_root / "start-xtts.sh", _linux_start_xtts_sh(paths), executable=True)
+        (scripts_root / "start-coqui-tts.sh").unlink(missing_ok=True)
+        (scripts_root / "start-xtts.sh").unlink(missing_ok=True)
 
     espeak_available = _command_exists("espeak-ng") or _command_exists("espeak")
     status = {

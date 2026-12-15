@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import base64
 import os
 import platform
-import subprocess
+import secrets
+import signal
 import time
 import urllib.error
 import urllib.request
@@ -11,9 +13,18 @@ from typing import Any, Dict
 
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
+from studio_core.services.local_engine_security import resolve_engine_path, secure_engine_directory, spawn_fixed_process, validate_engine_install_root, validate_loopback_api_url
 
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
 LOCAL_ENGINE_STATE_FILE = "data/local_engine_state.json"
+_ENGINE_TOKENS: Dict[str, str] = {}
+
+
+def get_engine_auth_token(provider: str) -> str:
+    token = _ENGINE_TOKENS.get(_safe_text(provider))
+    if not token:
+        raise RuntimeError("engine_start_requires_authenticated_api")
+    return token
 
 
 def _safe_dict(value: Any) -> Dict[str, Any]:
@@ -40,22 +51,36 @@ def _save_engine_state(state: Dict[str, Any]) -> None:
     write_json(LOCAL_ENGINE_STATE_FILE, state)
 
 
-def _check_http(url: str) -> bool:
+def _http_status(url: str, authorization: str) -> int:
+    req = urllib.request.Request(url, headers={"Authorization": authorization}, method="GET")
     try:
-        req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=5) as res:
-            return 200 <= getattr(res, "status", 200) < 500
+        with urllib.request.urlopen(req, timeout=5) as response:
+            return int(getattr(response, "status", 200))
+    except urllib.error.HTTPError as exc:
+        return int(exc.code)
     except Exception:
+        return 0
+
+
+def _check_http(url: str, provider: str = "") -> bool:
+    token = _ENGINE_TOKENS.get(provider)
+    if not token:
         return False
+    valid = base64.b64encode(f"baribudos:{token}".encode("utf-8")).decode("ascii")
+    invalid = base64.b64encode(b"baribudos:invalid-probe-token").decode("ascii")
+    valid_status = _http_status(url, f"Basic {valid}")
+    invalid_status = _http_status(url, f"Basic {invalid}")
+    # A running but unauthenticated upstream must never be accepted as our engine.
+    return 200 <= valid_status < 400 and invalid_status == 401
 
 
 def _provider_runtime_url(provider: str, status: Dict[str, Any]) -> str:
     providers = _safe_dict(status.get("providers", {}))
 
     if provider == "automatic1111":
-        return _safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url", "http://127.0.0.1:7860"))
+        return validate_loopback_api_url(_safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url", "http://127.0.0.1:7860")))
     if provider == "stable_diffusion":
-        return _safe_text(_safe_dict(providers.get("comfyui", {})).get("api_url", "http://127.0.0.1:8188"))
+        return validate_loopback_api_url(_safe_text(_safe_dict(providers.get("comfyui", {})).get("api_url", "http://127.0.0.1:8188")))
     return ""
 
 
@@ -80,7 +105,9 @@ def is_provider_running(provider: str) -> Dict[str, Any]:
             "reason": "provider_not_configured",
         }
 
-    running = _check_http(f"{base_url.rstrip('/')}{health_path}")
+    if provider == "stable_diffusion":
+        return {"ok": False, "provider": provider, "running": False, "reason": "comfyui_authenticated_gateway_not_implemented"}
+    running = _check_http(f"{base_url.rstrip('/')}{health_path}", provider)
     return {
         "ok": True,
         "provider": provider,
@@ -89,47 +116,12 @@ def is_provider_running(provider: str) -> Dict[str, Any]:
     }
 
 
-def _script_path_for_provider(provider: str, status: Dict[str, Any]) -> Path:
-    paths = _safe_dict(status.get("paths", {}))
-    scripts_root = Path(_safe_text(paths.get("scripts_root", "")))
-
-    if _is_windows():
-        if provider == "automatic1111":
-            return scripts_root / "start-automatic1111.bat"
-        return scripts_root / "start-comfyui.bat"
-
-    if provider == "automatic1111":
-        return scripts_root / "start-automatic1111.sh"
-    return scripts_root / "start-comfyui.sh"
-
-
-def _spawn_process(script_path: Path) -> subprocess.Popen:
-    if not script_path.exists():
-        raise FileNotFoundError(f"Script não encontrado: {script_path}")
-
-    if _is_windows():
-        return subprocess.Popen(
-            ["cmd", "/c", str(script_path)],
-            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            cwd=str(script_path.parent),
-        )
-
-    return subprocess.Popen(
-        [str(script_path)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        stdin=subprocess.DEVNULL,
-        cwd=str(script_path.parent),
-        start_new_session=True,
-    )
-
 
 def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
     provider = _safe_text(provider)
-    if provider not in {"stable_diffusion", "automatic1111"}:
+    if provider == "stable_diffusion":
+        raise ValueError("ComfyUI permanece desativado até existir gateway IPC autenticado.")
+    if provider != "automatic1111":
         raise ValueError("Provider inválido para arranque local.")
 
     running_info = is_provider_running(provider)
@@ -145,8 +137,28 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
     if not status:
         raise ValueError("Local AI ainda não foi configurada.")
 
-    script_path = _script_path_for_provider(provider, status)
-    process = _spawn_process(script_path)
+    paths = _safe_dict(status.get("paths", {}))
+    root_value = _safe_text(paths.get("root", ""))
+    if not root_value:
+        raise ValueError("Raiz privada de motores não configurada.")
+    secure_engine_directory(validate_engine_install_root(root_value))
+    root_key = "comfyui_root" if provider == "stable_diffusion" else "automatic1111_root"
+    provider_root = _safe_text(paths.get(root_key, ""))
+    if not provider_root:
+        raise ValueError("Raiz do motor local não configurada.")
+    python_name = "python.exe" if _is_windows() else "python"
+    python_path = resolve_engine_path(provider_root, "venv", "Scripts" if _is_windows() else "bin", python_name)
+    entrypoint = "main.py" if provider == "stable_diffusion" else "launch.py"
+    entry_path = resolve_engine_path(provider_root, entrypoint)
+    token = secrets.token_urlsafe(32)
+    argv = [str(python_path), str(entry_path), "--api", "--listen", "127.0.0.1", "--port", "7860", "--api-auth", f"baribudos:{token}"]
+    env = {}
+    _ENGINE_TOKENS[provider] = token
+    try:
+        process = spawn_fixed_process(argv, cwd=Path(provider_root).resolve(), env_overrides=env)
+    except Exception:
+        _ENGINE_TOKENS.pop(provider, None)
+        raise
 
     started = time.time()
     while time.time() - started < timeout_seconds:
@@ -157,7 +169,7 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
             state[provider] = {
                 "started_at": now_iso(),
                 "pid": process.pid,
-                "script_path": str(script_path),
+                "script_path": str(entry_path),
                 "running": True,
             }
             _save_engine_state(state)
@@ -170,11 +182,12 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
                 "pid": process.pid,
             }
 
+    _ENGINE_TOKENS.pop(provider, None)
     state = _load_engine_state()
     state[provider] = {
         "started_at": now_iso(),
         "pid": process.pid,
-        "script_path": str(script_path),
+        "script_path": str(entry_path),
         "running": False,
         "timeout": True,
     }
@@ -199,13 +212,14 @@ def ensure_provider_running(provider: str) -> Dict[str, Any]:
             "action": "already_running",
         }
 
-    started = start_provider(provider)
+    # Internal generation services may observe an engine, never launch one.
+    # Process creation is reserved for the authenticated /start API operation.
     return {
-        "ok": bool(started.get("ok", False)),
+        "ok": False,
         "provider": provider,
-        "running": bool(started.get("running", False)),
-        "action": "started",
-        "details": started,
+        "running": False,
+        "action": "not_started",
+        "reason": "engine_start_requires_authenticated_api",
     }
 
 
@@ -224,15 +238,10 @@ def stop_provider(provider: str) -> Dict[str, Any]:
         }
 
     try:
-        if _is_windows():
-            subprocess.run(
-                ["taskkill", "/PID", str(pid), "/T", "/F"],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        else:
-            os.kill(int(pid), 15)
+        process_id = int(pid)
+        if process_id <= 0:
+            raise ValueError("pid_invalid")
+        os.kill(process_id, signal.SIGTERM)
     except Exception as exc:
         return {
             "ok": False,
@@ -241,6 +250,7 @@ def stop_provider(provider: str) -> Dict[str, Any]:
             "reason": str(exc),
         }
 
+    _ENGINE_TOKENS.pop(provider, None)
     state[provider] = {
         **provider_state,
         "running": False,

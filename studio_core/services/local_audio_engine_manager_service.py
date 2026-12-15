@@ -1,19 +1,30 @@
 from __future__ import annotations
 
 import os
+import secrets
 import platform
 import shutil
-import subprocess
+import signal
 import time
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict
 
+from studio_core.core.config import APP_CONFIG
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
+from studio_core.services.local_engine_security import resolve_engine_path, secure_engine_directory, validate_engine_install_root, spawn_fixed_process, validate_loopback_api_url
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
 LOCAL_AUDIO_ENGINE_STATE_FILE = "data/local_audio_engine_state.json"
+_ENGINE_TOKENS: Dict[str, str] = {}
+
+
+def get_audio_engine_auth_token(provider: str) -> str:
+    token = _ENGINE_TOKENS.get(_safe_text(provider))
+    if not token:
+        raise RuntimeError("engine_start_requires_authenticated_api")
+    return token
 
 
 def _safe_dict(value: Any) -> Dict[str, Any]:
@@ -44,9 +55,16 @@ def _save_state(state: Dict[str, Any]) -> None:
     write_json(LOCAL_AUDIO_ENGINE_STATE_FILE, state)
 
 
-def _check_http(url: str) -> bool:
+def _check_http(url: str, provider: str) -> bool:
     try:
-        req = urllib.request.Request(url, method="GET")
+        token = _ENGINE_TOKENS.get(provider, "")
+        if not token:
+            return False
+        req = urllib.request.Request(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+            method="GET",
+        )
         with urllib.request.urlopen(req, timeout=5) as res:
             return 200 <= getattr(res, "status", 200) < 500
     except Exception:
@@ -56,14 +74,13 @@ def _check_http(url: str) -> bool:
 def _provider_health_url(provider: str, status: Dict[str, Any]) -> str:
     providers = _safe_dict(status.get("providers", {}))
     entry = _safe_dict(providers.get(provider, {}))
-    return _safe_text(entry.get("api_url"))
+    raw = _safe_text(entry.get("api_url"))
+    return validate_loopback_api_url(raw) if raw else ""
 
 
 def _provider_health_path(provider: str) -> str:
-    if provider == "coqui_tts":
-        return "/docs"
-    if provider == "xtts":
-        return "/docs"
+    if provider in {"coqui_tts", "xtts"}:
+        return "/health/auth"
     return ""
 
 
@@ -97,7 +114,7 @@ def get_local_audio_engine_status() -> Dict[str, Any]:
             continue
 
         url = f"{health_url.rstrip('/')}{health_path}" if health_url and health_path else ""
-        running = _check_http(url) if url else False
+        running = _check_http(url, provider) if url else False
 
         result["providers"][provider] = {
             "running": running,
@@ -110,47 +127,6 @@ def get_local_audio_engine_status() -> Dict[str, Any]:
 
     return result
 
-
-def _script_path(provider: str, status: Dict[str, Any]) -> Path:
-    paths = _safe_dict(status.get("paths", {}))
-    scripts_root = Path(_safe_text(paths.get("scripts_root", "")))
-
-    if _is_windows():
-        if provider == "coqui_tts":
-            return scripts_root / "start-coqui-tts.bat"
-        if provider == "xtts":
-            return scripts_root / "start-xtts.bat"
-    else:
-        if provider == "coqui_tts":
-            return scripts_root / "start-coqui-tts.sh"
-        if provider == "xtts":
-            return scripts_root / "start-xtts.sh"
-
-    return Path("")
-
-
-def _spawn(script_path: Path) -> subprocess.Popen:
-    if not script_path.exists():
-        raise FileNotFoundError(f"Script não encontrado: {script_path}")
-
-    if _is_windows():
-        return subprocess.Popen(
-            ["cmd", "/c", str(script_path)],
-            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            cwd=str(script_path.parent),
-        )
-
-    return subprocess.Popen(
-        [str(script_path)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        stdin=subprocess.DEVNULL,
-        cwd=str(script_path.parent),
-        start_new_session=True,
-    )
 
 
 def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
@@ -172,8 +148,44 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
             "running": True,
         }
 
-    script_path = _script_path(provider, status)
-    process = _spawn(script_path)
+    paths = _safe_dict(status.get("paths", {}))
+    root_value = _safe_text(paths.get("root", ""))
+    if not root_value:
+        raise ValueError("Raiz privada de motores de áudio não configurada.")
+    secure_engine_directory(validate_engine_install_root(root_value))
+    root_key = "coqui_root" if provider == "coqui_tts" else "xtts_root"
+    provider_root = _safe_text(paths.get(root_key, ""))
+    if not provider_root:
+        raise ValueError("Raiz do motor de áudio não configurada.")
+    python_name = "python.exe" if _is_windows() else "python"
+    python_path = resolve_engine_path(provider_root, "venv", "Scripts" if _is_windows() else "bin", python_name)
+    server_name = "server_coqui.py" if provider == "coqui_tts" else "server_xtts.py"
+    server_path = resolve_engine_path(provider_root, server_name)
+    server_source = server_path.read_text(encoding="utf-8")
+    if "_require_engine_auth" not in server_source or "BARIBUDOS_STORAGE_ROOT" not in server_source:
+        raise ValueError("engine_server_requires_secure_reconfiguration")
+    argv = [
+        str(python_path), "-m", "uvicorn",
+        f"{'server_coqui' if provider == 'coqui_tts' else 'server_xtts'}:app",
+        "--host", "127.0.0.1",
+        "--port", "8020" if provider == "coqui_tts" else "8030",
+    ]
+    root = _safe_text(paths.get("root", ""))
+    token = secrets.token_urlsafe(32)
+    env = {
+        "BARIBUDOS_AUDIO_MODELS_ROOT": str(resolve_engine_path(root, "models")),
+        "BARIBUDOS_AUDIO_OUTPUTS_ROOT": str(resolve_engine_path(root, "outputs")),
+        "BARIBUDOS_STORAGE_ROOT": str(APP_CONFIG.storage_root.expanduser().resolve()),
+        "BARIBUDOS_ENGINE_TOKEN": token,
+    }
+    if provider == "xtts":
+        env["BARIBUDOS_AUDIO_VOICES_ROOT"] = str(resolve_engine_path(root, "voices"))
+    _ENGINE_TOKENS[provider] = token
+    try:
+        process = spawn_fixed_process(argv, cwd=Path(provider_root).resolve(), env_overrides=env)
+    except Exception:
+        _ENGINE_TOKENS.pop(provider, None)
+        raise
 
     started = time.time()
     while time.time() - started < timeout_seconds:
@@ -185,7 +197,7 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
             state[provider] = {
                 "started_at": now_iso(),
                 "pid": process.pid,
-                "script_path": str(script_path),
+                "script_path": str(server_path),
                 "running": True,
             }
             _save_state(state)
@@ -197,11 +209,12 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
                 "pid": process.pid,
             }
 
+    _ENGINE_TOKENS.pop(provider, None)
     state = _load_state()
     state[provider] = {
         "started_at": now_iso(),
         "pid": process.pid,
-        "script_path": str(script_path),
+        "script_path": str(server_path),
         "running": False,
         "timeout": True,
     }
@@ -237,13 +250,14 @@ def ensure_audio_provider_running(provider: str) -> Dict[str, Any]:
             "action": "already_running",
         }
 
-    started = start_audio_provider(provider)
+    # Internal synthesis services may observe an engine, never launch one.
+    # Process creation is reserved for the authenticated /start API operation.
     return {
-        "ok": bool(started.get("ok", False)),
+        "ok": False,
         "provider": provider,
-        "running": bool(started.get("running", False)),
-        "action": "started",
-        "details": started,
+        "running": False,
+        "action": "not_started",
+        "reason": "engine_start_requires_authenticated_api",
     }
 
 
@@ -262,15 +276,10 @@ def stop_audio_provider(provider: str) -> Dict[str, Any]:
         }
 
     try:
-        if _is_windows():
-            subprocess.run(
-                ["taskkill", "/PID", str(pid), "/T", "/F"],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        else:
-            os.kill(int(pid), 15)
+        process_id = int(pid)
+        if process_id <= 0:
+            raise ValueError("pid_invalid")
+        os.kill(process_id, signal.SIGTERM)
     except Exception as exc:
         return {
             "ok": False,
@@ -279,6 +288,7 @@ def stop_audio_provider(provider: str) -> Dict[str, Any]:
             "reason": str(exc),
         }
 
+    _ENGINE_TOKENS.pop(provider, None)
     state[provider] = {
         **provider_state,
         "running": False,

@@ -16,6 +16,9 @@ from studio_core.services.auth_sessions import SessionManager, SessionStoreError
 
 router = APIRouter(prefix="/users", tags=["users"])
 USERS_FILE = "data/users.json"
+# A process-local PBKDF2 hash gives unknown/inactive accounts the same expensive
+# verification path as accounts with modern hashed credentials.
+_DUMMY_PIN_HASH = hash_pin("baribudos-dummy-pin-never-valid")
 
 
 def _private_root() -> Path:
@@ -208,7 +211,21 @@ def login(payload: LoginPayload) -> dict:
         None,
     )
     stored = user.get("pin") if isinstance(user, dict) else ""
-    if not isinstance(stored, str) or not verify_pin(pin, stored):
+    if isinstance(stored, str) and is_hashed_pin(stored):
+        pin_valid = verify_pin(pin, stored)
+    else:
+        # Legacy plaintext credentials are retained temporarily for migration,
+        # but still pay the dummy PBKDF2 cost. Unknown and inactive accounts
+        # execute this exact same path, avoiding a username timing oracle.
+        verify_pin(pin, _DUMMY_PIN_HASH)
+        legacy_valid = bool(
+            isinstance(user, dict)
+            and isinstance(stored, str)
+            and stored
+            and hmac.compare_digest(pin.encode("utf-8"), stored.encode("utf-8"))
+        )
+        pin_valid = legacy_valid
+    if not pin_valid:
         try:
             lock_seconds = manager.record_login_failure(name)
         except (SessionStoreError, OSError):
