@@ -180,11 +180,18 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
     if provider == "xtts":
         env["BARIBUDOS_AUDIO_VOICES_ROOT"] = str(resolve_engine_path(root, "voices"))
     _ENGINE_TOKENS[provider] = token
+    process = None
     try:
         process = spawn_fixed_process(argv, cwd=Path(provider_root).resolve(), env_overrides=env)
         process_create_time = _process_create_time(process.pid)
     except Exception:
         _ENGINE_TOKENS.pop(provider, None)
+        if process is not None:
+            try:
+                process.terminate()
+                process.wait(timeout=2)
+            except Exception:
+                pass
         raise
 
     # Persist ownership immediately after spawn. The uvicorn module token is
