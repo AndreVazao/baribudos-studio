@@ -4,3 +4,4 @@ pydantic==2.9.2
 python-multipart==0.0.9
 pillow==10.4.0
 pypdf>=5.1,<7
+psutil>=5.9.8,<8
