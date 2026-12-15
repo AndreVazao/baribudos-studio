@@ -129,7 +129,10 @@ def _terminate_managed_process(provider_state: Dict[str, Any], timeout: float = 
         return {"ok": False, "stopped": False, "reason": "managed_process_identity_missing"}
     try:
         import psutil
-        process = psutil.Process(int(pid))
+        try:
+            process = psutil.Process(int(pid))
+        except psutil.NoSuchProcess:
+            return {"ok": True, "stopped": True, "already_stopped": True}
         if not _process_identity(int(pid), script_path, float(create_time)):
             if not process.is_running() or process.status() == psutil.STATUS_ZOMBIE:
                 return {"ok": True, "stopped": True, "already_stopped": True}
