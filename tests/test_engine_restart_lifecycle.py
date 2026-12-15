@@ -133,9 +133,33 @@ class EngineRestartLifecycleTests(unittest.TestCase):
                     self.assertNotIn("automatic1111", manager._ENGINE_TOKENS)
                     self.assertFalse(ledger["automatic1111"]["running"])
 
-                    # Second Studio lifetime: old PID is reconciled before requests.
+                    # Simulate an unclean Studio crash: shutdown is skipped, so
+                    # the persisted ownership ledger must let the next lifetime
+                    # terminate the old process before serving requests.
+                    studio_api.app.dependency_overrides.clear()
+                    with patch.object(studio_api, "shutdown_managed_engines", return_value={}):
+                        with TestClient(studio_api.app, base_url="http://127.0.0.1") as crashed_client:
+                            authorize_owner()
+                            crashed = crashed_client.post(
+                                "/api/local-engine-manager/start",
+                                json={"provider": "automatic1111"},
+                                headers={"Authorization": "Bearer second-studio-session"},
+                            )
+                            self.assertEqual(crashed.status_code, 200, crashed.text)
+                            crashed_pid = int(crashed.json()["pid"])
+                            crashed_token = manager.get_engine_auth_token("automatic1111")
+                            self.assertTrue(psutil.pid_exists(crashed_pid))
+
+                    # A process restart loses every in-memory engine credential.
+                    manager._ENGINE_TOKENS.clear()
+                    self.assertTrue(psutil.pid_exists(crashed_pid))
+
+                    # New Studio startup reconciles the stale process before
+                    # any API request can inspect or control it.
                     studio_api.app.dependency_overrides.clear()
                     with TestClient(studio_api.app, base_url="http://127.0.0.1") as second_client:
+                        self.assertFalse(psutil.pid_exists(crashed_pid))
+                        self.assertFalse(ledger["automatic1111"]["running"])
                         anonymous = second_client.post(
                             "/api/local-engine-manager/start",
                             json={"provider": "automatic1111"},
@@ -145,17 +169,26 @@ class EngineRestartLifecycleTests(unittest.TestCase):
                         second = second_client.post(
                             "/api/local-engine-manager/start",
                             json={"provider": "automatic1111"},
-                            headers={"Authorization": "Bearer second-studio-session"},
+                            headers={"Authorization": "Bearer third-studio-session"},
                         )
                         self.assertEqual(second.status_code, 200, second.text)
                         second_pid = int(second.json()["pid"])
                         second_token = manager.get_engine_auth_token("automatic1111")
                         self.assertNotEqual(first_pid, second_pid)
+                        self.assertNotEqual(crashed_pid, second_pid)
                         self.assertNotEqual(first_token, second_token)
+                        self.assertNotEqual(crashed_token, second_token)
                         self.assertEqual(
                             manager._http_status(
                                 f"http://127.0.0.1:{engine_port}/sdapi/v1/progress",
                                 "Basic " + base64.b64encode(f"baribudos:{first_token}".encode()).decode(),
+                            ),
+                            401,
+                        )
+                        self.assertEqual(
+                            manager._http_status(
+                                f"http://127.0.0.1:{engine_port}/sdapi/v1/progress",
+                                "Basic " + base64.b64encode(f"baribudos:{crashed_token}".encode()).decode(),
                             ),
                             401,
                         )
@@ -170,7 +203,7 @@ class EngineRestartLifecycleTests(unittest.TestCase):
                         stopped = second_client.post(
                             "/api/local-engine-manager/stop",
                             json={"provider": "automatic1111"},
-                            headers={"Authorization": "Bearer second-studio-session"},
+                            headers={"Authorization": "Bearer third-studio-session"},
                         )
                         self.assertEqual(stopped.status_code, 200, stopped.text)
                         self.assertTrue(stopped.json()["stopped"])
