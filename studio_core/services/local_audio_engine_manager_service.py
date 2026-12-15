@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import os
 import secrets
 import platform
 import shutil
-import signal
 import time
 import urllib.request
 from pathlib import Path
@@ -14,6 +12,7 @@ from studio_core.core.config import APP_CONFIG
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, write_json
 from studio_core.services.local_engine_security import resolve_engine_path, secure_engine_directory, validate_engine_install_root, spawn_fixed_process, validate_loopback_api_url
+from studio_core.services.local_engine_manager_service import _process_create_time, _terminate_managed_process
 
 LOCAL_AUDIO_STATUS_FILE = "data/local_audio_status.json"
 LOCAL_AUDIO_ENGINE_STATE_FILE = "data/local_audio_engine_state.json"
@@ -183,8 +182,25 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
     _ENGINE_TOKENS[provider] = token
     try:
         process = spawn_fixed_process(argv, cwd=Path(provider_root).resolve(), env_overrides=env)
+        process_create_time = _process_create_time(process.pid)
     except Exception:
         _ENGINE_TOKENS.pop(provider, None)
+        raise
+
+    # Persist ownership immediately after spawn. The uvicorn module token is
+    # checked with PID and creation time before any process termination.
+    state = _load_state()
+    entrypoint = 'server_coqui:app' if provider == 'coqui_tts' else 'server_xtts:app'
+    state[provider] = {
+        'started_at': now_iso(), 'pid': process.pid,
+        'process_create_time': process_create_time, 'script_path': entrypoint,
+        'entrypoint': entrypoint, 'running': True, 'starting': True,
+    }
+    try:
+        _save_state(state)
+    except Exception:
+        _ENGINE_TOKENS.pop(provider, None)
+        _terminate_managed_process(state[provider])
         raise
 
     started = time.time()
@@ -195,10 +211,11 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
         if bool(provider_check.get("running", False)):
             state = _load_state()
             state[provider] = {
-                "started_at": now_iso(),
-                "pid": process.pid,
-                "script_path": str(server_path),
-                "running": True,
+                **_safe_dict(state.get(provider, {})),
+                'started_at': now_iso(), 'pid': process.pid,
+                'process_create_time': process_create_time,
+                'script_path': entrypoint, 'entrypoint': entrypoint,
+                'running': True, 'starting': False,
             }
             _save_state(state)
             return {
