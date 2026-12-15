@@ -103,6 +103,11 @@ def is_provider_running(provider: str) -> Dict[str, Any]:
     return {"ok": True, "provider": provider, "running": running, "url": f"{base_url.rstrip('/')}{health_path}"}
 
 
+def _process_create_time(pid: int) -> float:
+    import psutil
+    return float(psutil.Process(int(pid)).create_time())
+
+
 def _process_identity(pid: int, expected_script: str, expected_create_time: float) -> bool:
     """Fail closed unless PID, process creation time and entrypoint all match our ledger."""
     try:
@@ -263,8 +268,7 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
     _ENGINE_TOKENS[provider] = token
     try:
         process = spawn_fixed_process(argv, cwd=Path(provider_root).resolve(), env_overrides={})
-        import psutil
-        process_create_time = float(psutil.Process(process.pid).create_time())
+        process_create_time = _process_create_time(process.pid)
     except Exception:
         _ENGINE_TOKENS.pop(provider, None)
         try:
@@ -273,6 +277,19 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
         except Exception:
             pass
         raise
+
+    state = _load_engine_state()
+    state[provider] = {
+        "pid": process.pid,
+        "process_create_time": process_create_time,
+        "script_path": str(entry_path.resolve()),
+        "running": True,
+        "starting": True,
+        "orphaned": False,
+    }
+    # Persist ownership immediately after spawn, before health polling. If the
+    # Studio exits mid-startup, its next lifetime can still identify and stop it.
+    _save_engine_state(state)
 
     started = time.time()
     health_url = f"{_provider_runtime_url(provider, status).rstrip('/')}{_provider_health_path(provider)}"
@@ -286,6 +303,7 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
                 "process_create_time": process_create_time,
                 "script_path": str(entry_path.resolve()),
                 "running": True,
+                "starting": False,
                 "orphaned": False,
             }
             _save_engine_state(state)
