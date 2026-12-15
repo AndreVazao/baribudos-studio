@@ -228,12 +228,15 @@ def start_audio_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, 
 
     _ENGINE_TOKENS.pop(provider, None)
     state = _load_state()
+    provider_state = _safe_dict(state.get(provider, {}))
+    stopped = _terminate_managed_process(provider_state)
     state[provider] = {
-        "started_at": now_iso(),
-        "pid": process.pid,
-        "script_path": str(server_path),
-        "running": False,
-        "timeout": True,
+        **provider_state, 'running': False, 'starting': False, 'timeout': True,
+        'orphaned': not stopped.get('ok'), 'stop_error': stopped.get('reason'),
+        'last_pid': process.pid if stopped.get('ok') else None,
+        'pid': None if stopped.get('ok') else process.pid,
+        'process_create_time': None if stopped.get('ok') else process_create_time,
+        'stopped_at': now_iso() if stopped.get('ok') else None,
     }
     _save_state(state)
 
@@ -278,43 +281,53 @@ def ensure_audio_provider_running(provider: str) -> Dict[str, Any]:
     }
 
 
-def stop_audio_provider(provider: str) -> Dict[str, Any]:
-    provider = _safe_text(provider)
-    state = _load_state()
-    provider_state = _safe_dict(state.get(provider, {}))
-    pid = provider_state.get("pid")
-
-    if not pid:
-        return {
-            "ok": False,
-            "provider": provider,
-            "stopped": False,
-            "reason": "pid_not_found",
-        }
-
-    try:
-        process_id = int(pid)
-        if process_id <= 0:
-            raise ValueError("pid_invalid")
-        os.kill(process_id, signal.SIGTERM)
-    except Exception as exc:
-        return {
-            "ok": False,
-            "provider": provider,
-            "stopped": False,
-            "reason": str(exc),
-        }
-
-    _ENGINE_TOKENS.pop(provider, None)
+def _finish_audio_stop(state: Dict[str, Any], provider: str, provider_state: Dict[str, Any]) -> None:
     state[provider] = {
         **provider_state,
-        "running": False,
-        "stopped_at": now_iso(),
+        'last_pid': provider_state.get('pid') or provider_state.get('last_pid'),
+        'pid': None, 'process_create_time': None, 'running': False,
+        'starting': False, 'orphaned': False, 'stopped_at': now_iso(),
     }
     _save_state(state)
+    _ENGINE_TOKENS.pop(provider, None)
 
-    return {
-        "ok": True,
-        "provider": provider,
-        "stopped": True,
-}
+
+def _stop_audio_provider_from_ledger(provider: str, *, fail_closed: bool) -> Dict[str, Any]:
+    state = _load_state()
+    provider_state = _safe_dict(state.get(provider, {}))
+    if not provider_state.get('pid') and not provider_state.get('running'):
+        _ENGINE_TOKENS.pop(provider, None)
+        return {'ok': True, 'provider': provider, 'stopped': True, 'already_stopped': True}
+    result = _terminate_managed_process(provider_state)
+    _ENGINE_TOKENS.pop(provider, None)
+    if not result.get('ok'):
+        state[provider] = {**provider_state, 'orphaned': True, 'stop_error': result.get('reason', 'unknown')}
+        _save_state(state)
+        if fail_closed:
+            raise RuntimeError('Audio engine shutdown could not prove process termination: ' + str(result.get('reason')))
+        return {'ok': False, 'provider': provider, 'stopped': False, 'reason': result.get('reason')}
+    _finish_audio_stop(state, provider, provider_state)
+    return {'ok': True, 'provider': provider, 'stopped': True}
+
+
+def stop_audio_provider(provider: str) -> Dict[str, Any]:
+    provider = _safe_text(provider)
+    if provider not in {'coqui_tts', 'xtts'}:
+        raise ValueError('Provider de áudio inválido para paragem local.')
+    return _stop_audio_provider_from_ledger(provider, fail_closed=False)
+
+
+def reconcile_audio_engines_after_restart() -> Dict[str, Any]:
+    results: Dict[str, Any] = {}
+    for provider in ('coqui_tts', 'xtts'):
+        result = _stop_audio_provider_from_ledger(provider, fail_closed=True)
+        results[provider] = {'stopped': bool(result.get('stopped'))}
+    return results
+
+
+def shutdown_audio_engines() -> Dict[str, Any]:
+    results: Dict[str, Any] = {}
+    for provider in ('coqui_tts', 'xtts'):
+        result = _stop_audio_provider_from_ledger(provider, fail_closed=True)
+        results[provider] = {'stopped': bool(result.get('stopped'))}
+    return results
