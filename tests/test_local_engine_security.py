@@ -161,7 +161,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
             manager, "is_provider_running", side_effect=[{"running": False}, {"running": True}]
         ), patch.object(
             manager, "spawn_fixed_process", return_value=SimpleNamespace(pid=1234)
-        ) as spawn, patch.object(manager.time, "sleep"):
+        ) as spawn, patch.object(manager, "_process_create_time", return_value=1234.0), patch.object(manager.time, "sleep"):
             result = manager.start_provider("automatic1111")
         self.assertTrue(result["ok"])
         args, kwargs = spawn.call_args
