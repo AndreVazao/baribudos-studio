@@ -158,7 +158,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
         with patch.object(manager, "_save_engine_state"), patch.object(manager, "_is_windows", return_value=False), patch.object(
             manager, "_load_local_ai_status", return_value=status
         ), patch.object(
-            manager, "is_provider_running", side_effect=[{"running": False}, {"running": True}]
+            manager, "is_provider_running", return_value={"running": True}
         ), patch.object(
             manager, "spawn_fixed_process", return_value=SimpleNamespace(pid=1234)
         ) as spawn, patch.object(manager, "_process_create_time", return_value=1234.0), patch.object(manager.time, "sleep"):
