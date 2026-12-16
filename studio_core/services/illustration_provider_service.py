@@ -3,8 +3,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import time
-import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict
@@ -17,8 +15,7 @@ from studio_core.core.storage import read_json
 from studio_core.services.local_engine_manager_service import get_engine_auth_token
 from studio_core.services.local_engine_security import validate_loopback_api_url
 
-DEFAULT_PROVIDER = os.getenv("BARIBUDOS_ILLUSTRATION_PROVIDER", "stable_diffusion").strip() or "stable_diffusion"
-DEFAULT_COMFYUI_URL = os.getenv("BARIBUDOS_COMFYUI_URL", "http://127.0.0.1:8188").strip()
+DEFAULT_PROVIDER = os.getenv("BARIBUDOS_ILLUSTRATION_PROVIDER", "automatic1111").strip() or "automatic1111"
 DEFAULT_A1111_URL = os.getenv("BARIBUDOS_A1111_URL", "http://127.0.0.1:7860").strip()
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
 
@@ -53,17 +50,6 @@ def _http_json(url: str, payload: Dict[str, Any], timeout: int = 300, auth_token
         return json.loads(raw) if raw else {}
 
 
-def _http_get_json(url: str, timeout: int = 180) -> Dict[str, Any]:
-    req = urllib.request.Request(url, method="GET")
-    with urllib.request.urlopen(req, timeout=timeout) as res:
-        raw = res.read().decode("utf-8")
-        return json.loads(raw) if raw else {}
-
-
-def _download_file(url: str, output_path: Path, timeout: int = 300) -> None:
-    req = urllib.request.Request(url, method="GET")
-    with urllib.request.urlopen(req, timeout=timeout) as res:
-        output_path.write_bytes(res.read())
 
 
 def _load_local_ai_status() -> Dict[str, Any]:
@@ -76,9 +62,6 @@ def _provider_url_from_status(provider: str) -> str:
 
     if provider == "automatic1111":
         return validate_loopback_api_url(_safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url")) or DEFAULT_A1111_URL)
-
-    if provider == "stable_diffusion":
-        return _safe_text(_safe_dict(providers.get("comfyui", {})).get("api_url")) or DEFAULT_COMFYUI_URL
 
     return ""
 
@@ -139,114 +122,10 @@ def _build_final_prompt(prompt: str, saga_style: Dict[str, Any] | None = None) -
     return final_prompt.strip()
 
 
-def _comfyui_basic_workflow(prompt: str) -> Dict[str, Any]:
-    return {
-        "3": {
-            "inputs": {
-                "seed": int(time.time() * 1000) % 2147483647,
-                "steps": 22,
-                "cfg": 7,
-                "sampler_name": "euler",
-                "scheduler": "normal",
-                "denoise": 1,
-                "model": ["4", 0],
-                "positive": ["6", 0],
-                "negative": ["7", 0],
-                "latent_image": ["5", 0],
-            },
-            "class_type": "KSampler",
-        },
-        "4": {
-            "inputs": {
-                "ckpt_name": "v1-5-pruned-emaonly.safetensors",
-            },
-            "class_type": "CheckpointLoaderSimple",
-        },
-        "5": {
-            "inputs": {
-                "width": 1024,
-                "height": 1024,
-                "batch_size": 1,
-            },
-            "class_type": "EmptyLatentImage",
-        },
-        "6": {
-            "inputs": {
-                "text": prompt,
-                "clip": ["4", 1],
-            },
-            "class_type": "CLIPTextEncode",
-        },
-        "7": {
-            "inputs": {
-                "text": "low quality, blurry, distorted, deformed, extra limbs, bad anatomy, text, watermark",
-                "clip": ["4", 1],
-            },
-            "class_type": "CLIPTextEncode",
-        },
-        "8": {
-            "inputs": {
-                "samples": ["3", 0],
-                "vae": ["4", 2],
-            },
-            "class_type": "VAEDecode",
-        },
-        "9": {
-            "inputs": {
-                "filename_prefix": "baribudos_studio",
-                "images": ["8", 0],
-            },
-            "class_type": "SaveImage",
-        },
-    }
-
-
-def _comfyui_history_image_url(base_url: str, history: Dict[str, Any], prompt_id: str) -> str:
-    prompt_data = _safe_dict(history.get(prompt_id, {}))
-    outputs = _safe_dict(prompt_data.get("outputs", {}))
-
-    for _, node_output in outputs.items():
-        node_dict = _safe_dict(node_output)
-        images = node_dict.get("images", [])
-        if isinstance(images, list) and images:
-            img = _safe_dict(images[0])
-            filename = _safe_text(img.get("filename"))
-            subfolder = _safe_text(img.get("subfolder"))
-            img_type = _safe_text(img.get("type", "output")) or "output"
-            if filename:
-                query = urllib.parse.urlencode({
-                    "filename": filename,
-                    "subfolder": subfolder,
-                    "type": img_type,
-                })
-                return f"{base_url}/view?{query}"
-
-    return ""
 
 
 def generate_comfyui(prompt: str, saga_style: Dict[str, Any] | None = None, base_url: str | None = None) -> str:
-    # ComfyUI has no supported authentication gate in this distribution; fail closed.
-    get_engine_auth_token("stable_diffusion")
-    final_prompt = _build_final_prompt(prompt, saga_style=saga_style)
-    workflow = _comfyui_basic_workflow(final_prompt)
-    comfy_url = _safe_text(base_url) or _provider_url_from_status("stable_diffusion") or DEFAULT_COMFYUI_URL
-
-    response = _http_json(f"{comfy_url}/prompt", {"prompt": workflow})
-    prompt_id = _safe_text(response.get("prompt_id"))
-    if not prompt_id:
-        raise RuntimeError("ComfyUI não devolveu prompt_id.")
-
-    started = time.time()
-    while time.time() - started < 600:
-        time.sleep(2)
-        history = _http_get_json(f"{comfy_url}/history/{prompt_id}")
-        image_url = _comfyui_history_image_url(comfy_url, history, prompt_id)
-        if image_url:
-            output_path = _generated_dir() / f"illustration_{uuid4()}.png"
-            _download_file(image_url, output_path)
-            return str(output_path)
-
-    raise RuntimeError("Timeout à espera da geração ComfyUI.")
+    raise RuntimeError("comfyui_not_supported_gateway_integration_deferred")
 
 
 def generate_automatic1111(prompt: str, saga_style: Dict[str, Any] | None = None, base_url: str | None = None) -> str:
@@ -285,7 +164,7 @@ def generate_automatic1111(prompt: str, saga_style: Dict[str, Any] | None = None
 
 
 def generate_stable_diffusion(prompt: str, saga_style: Dict[str, Any] | None = None) -> str:
-    return generate_comfyui(prompt, saga_style=saga_style)
+    raise RuntimeError("comfyui_not_supported_gateway_integration_deferred")
 
 
 def generate_cloud_openai(prompt: str, saga_style: Dict[str, Any] | None = None) -> str:
@@ -298,7 +177,14 @@ def generate_illustration(
     saga_style: Dict[str, Any] | None = None
 ) -> Dict[str, Any]:
     selected_provider = _safe_text(provider or DEFAULT_PROVIDER) or DEFAULT_PROVIDER
-    allowed = {"stable_diffusion", "automatic1111", "openai", "local_basic"}
+    if selected_provider == "stable_diffusion":
+        return {
+            "id": str(uuid4()), "provider": selected_provider, "prompt": prompt,
+            "ok": False, "fallback_used": False,
+            "error": "comfyui_not_supported_gateway_integration_deferred",
+        }
+
+    allowed = {"automatic1111", "openai", "local_basic"}
 
     if selected_provider not in allowed:
         return {

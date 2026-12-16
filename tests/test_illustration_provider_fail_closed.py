@@ -28,10 +28,10 @@ class IllustrationProviderFailClosedTests(unittest.TestCase):
         self.assertNotIn("file_path", result)
 
     def test_provider_failure_does_not_create_placeholder_fallback(self) -> None:
-        with patch.object(provider, "generate_stable_diffusion", side_effect=RuntimeError("ComfyUI offline")), patch.object(
+        with patch.object(provider, "generate_automatic1111", side_effect=RuntimeError("ComfyUI offline")), patch.object(
             provider, "generate_local_basic"
         ) as placeholder:
-            result = provider.generate_illustration("Uma aventura", provider="stable_diffusion")
+            result = provider.generate_illustration("Uma aventura", provider="automatic1111")
 
         self.assertFalse(result["ok"])
         self.assertFalse(result["fallback_used"])
@@ -42,8 +42,8 @@ class IllustrationProviderFailClosedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             invalid = Path(temp) / "not-an-image.png"
             invalid.write_text("not an image", encoding="utf-8")
-            with patch.object(provider, "generate_stable_diffusion", return_value=str(invalid)):
-                result = provider.generate_illustration("Uma aventura", provider="stable_diffusion")
+            with patch.object(provider, "generate_automatic1111", return_value=str(invalid)):
+                result = provider.generate_illustration("Uma aventura", provider="automatic1111")
 
         self.assertFalse(result["ok"])
         self.assertIn("cannot identify image file", result["error"].lower())
@@ -53,8 +53,8 @@ class IllustrationProviderFailClosedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             image_path = Path(temp) / "real.png"
             Image.new("RGB", (32, 32), (20, 40, 60)).save(image_path)
-            with patch.object(provider, "generate_stable_diffusion", return_value=str(image_path)):
-                result = provider.generate_illustration("Uma aventura", provider="stable_diffusion")
+            with patch.object(provider, "generate_automatic1111", return_value=str(image_path)):
+                result = provider.generate_illustration("Uma aventura", provider="automatic1111")
 
         self.assertTrue(result["ok"])
         self.assertFalse(result["fallback_used"])
@@ -71,10 +71,10 @@ class EditorialIllustrationPipelineFailClosedTests(unittest.TestCase):
         }
         with patch.object(media_pipeline, "_get_project", return_value=project), patch.object(
             media_pipeline, "generate_illustration",
-            return_value={"ok": False, "error": "ComfyUI offline", "provider": "stable_diffusion"},
+            return_value={"ok": False, "error": "ComfyUI offline", "provider": "automatic1111"},
         ), patch.object(media_pipeline, "update_json_item") as persist:
             with self.assertRaisesRegex(RuntimeError, "illustration_generation_failed:ComfyUI offline"):
-                media_pipeline.generate_editorial_illustrations("project-illustration-1", "stable_diffusion")
+                media_pipeline.generate_editorial_illustrations("project-illustration-1", "automatic1111")
 
         persist.assert_not_called()
 
@@ -90,12 +90,12 @@ class EditorialIllustrationPipelineFailClosedTests(unittest.TestCase):
             Image.new("RGB", (32, 32), (20, 40, 60)).save(image_path)
             with patch.object(media_pipeline, "_get_project", return_value=project), patch.object(
                 media_pipeline, "generate_illustration",
-                return_value={"ok": True, "file_path": str(image_path), "provider": "stable_diffusion"},
+                return_value={"ok": True, "file_path": str(image_path), "provider": "automatic1111"},
             ), patch.object(
                 media_pipeline, "update_json_item",
                 side_effect=lambda _path, _project_id, updater: updater(project),
             ):
-                result = media_pipeline.generate_editorial_illustrations("project-illustration-2", "stable_diffusion")
+                result = media_pipeline.generate_editorial_illustrations("project-illustration-2", "automatic1111")
 
         frame = result["pipeline"]["frames"][0]
         self.assertEqual(frame["image_path"], str(image_path))

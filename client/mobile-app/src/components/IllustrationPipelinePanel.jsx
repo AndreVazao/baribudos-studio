@@ -37,7 +37,7 @@ export default function IllustrationPipelinePanel({ user }) {
   const [projects, setProjects] = useState([])
   const [selectedProjectId, setSelectedProjectId] = useState("")
   const [mode, setMode] = useState("approval")
-  const [provider, setProvider] = useState("stable_diffusion")
+  const [provider, setProvider] = useState("automatic1111")
   const [pipeline, setPipeline] = useState(null)
   const [manifest, setManifest] = useState(null)
   const [jobs, setJobs] = useState([])
@@ -217,15 +217,14 @@ export default function IllustrationPipelinePanel({ user }) {
         <option value="hybrid">Híbrido livro + série</option>
       </select>
 
-      <label>Provider local</label>
+      <label>Motor local suportado nesta versão</label>
+      <p role="status">ComfyUI está fora dos motores suportados. A integração futura está prevista, mas o gateway autenticado ainda não está implementado.</p>
       <select
         value={provider}
         onChange={(e) => setProvider(e.target.value)}
         style={{ padding: 12, borderRadius: 12, border: "1px solid #d1d5db", outline: "none" }}
       >
-        <option value="stable_diffusion">ComfyUI / Stable Diffusion</option>
-        <option value="automatic1111">Automatic1111</option>
-        <option value="local_basic">Local basic</option>
+        <option value="automatic1111">Automatic1111 (suportado)</option>
       </select>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

@@ -262,5 +262,112 @@ class LocalEngineSecurityTests(unittest.TestCase):
 
 
 
+    def test_comfyui_is_disabled_across_manager_and_generation_paths(self):
+        from studio_core.services import illustration_provider_service as illustration
+
+        with patch.object(local_engine_manager_service, "spawn_fixed_process") as spawn, patch.object(
+            local_engine_manager_service, "is_provider_running"
+        ) as health:
+            with self.assertRaisesRegex(ValueError, "não é suportado nesta versão"):
+                local_engine_manager_service.start_provider("stable_diffusion")
+            with self.assertRaisesRegex(ValueError, "não é suportado nesta versão"):
+                local_engine_manager_service.stop_provider("stable_diffusion")
+            ensure = local_engine_manager_service.ensure_provider_running("stable_diffusion")
+        spawn.assert_not_called()
+        health.assert_not_called()
+        self.assertFalse(local_engine_manager_service.is_provider_running("stable_diffusion")["supported"])
+        self.assertFalse(ensure["ok"])
+        self.assertFalse(ensure["supported"])
+        self.assertEqual(ensure["reason"], "not_supported_gateway_integration_deferred")
+
+        refused = illustration.generate_illustration("Uma floresta", provider="stable_diffusion")
+        self.assertFalse(refused["ok"])
+        self.assertFalse(refused["fallback_used"])
+        self.assertEqual(refused["error"], "comfyui_not_supported_gateway_integration_deferred")
+        with patch.object(illustration, "_http_json") as http, patch.object(
+            illustration.urllib.request, "urlopen"
+        ) as urlopen:
+            with self.assertRaisesRegex(RuntimeError, "comfyui_not_supported_gateway_integration_deferred"):
+                illustration.generate_comfyui("Uma floresta")
+        http.assert_not_called()
+        urlopen.assert_not_called()
+
+    def test_comfyui_api_routes_return_explicit_refusal(self):
+        with patch.object(local_engine_manager_service, "spawn_fixed_process") as spawn:
+            with self.assertRaises(HTTPException) as start_error:
+                local_engine_manager_route.start({"provider": "stable_diffusion"})
+            with self.assertRaises(HTTPException) as stop_error:
+                local_engine_manager_route.stop({"provider": "stable_diffusion"})
+            ensure_result = local_engine_manager_route.ensure({"provider": "stable_diffusion"})
+        self.assertEqual(start_error.exception.status_code, 400)
+        self.assertIn("não é suportado nesta versão", str(start_error.exception.detail))
+        self.assertEqual(stop_error.exception.status_code, 400)
+        self.assertIn("não é suportado nesta versão", str(stop_error.exception.detail))
+        self.assertFalse(ensure_result["ok"])
+        self.assertFalse(ensure_result["supported"])
+        self.assertEqual(ensure_result["reason"], "not_supported_gateway_integration_deferred")
+        spawn.assert_not_called()
+
+    def test_comfyui_pipeline_refuses_before_project_or_job_side_effects(self):
+        from studio_core.services import illustration_generation_runtime_service as runtime
+
+        with patch.object(runtime, "_get_project") as get_project, patch.object(
+            runtime, "ensure_provider_running"
+        ) as ensure, patch.object(runtime, "generate_illustration") as generate:
+            with self.assertRaisesRegex(ValueError, "não é suportado nesta versão"):
+                runtime.run_local_illustration_generation(
+                    "test-project", {"provider": "stable_diffusion", "auto_start": True}
+                )
+        get_project.assert_not_called()
+        ensure.assert_not_called()
+        generate.assert_not_called()
+
+    def test_comfyui_is_not_health_checked_or_commanded_by_manager_status(self):
+        with patch.object(
+            local_engine_manager_service, "_load_local_ai_status",
+            return_value={"default_provider": "stable_diffusion"},
+        ), patch.object(
+            local_engine_manager_service, "_load_engine_state", return_value={}
+        ), patch.object(
+            local_engine_manager_service, "is_provider_running", return_value={"running": False}
+        ) as health:
+            status = local_engine_manager_service.get_engine_manager_status()
+        health.assert_called_once_with("automatic1111")
+        self.assertEqual(status["default_provider"], "automatic1111")
+        comfy = status["providers"]["comfyui"]
+        self.assertFalse(comfy["supported"])
+        self.assertFalse(comfy["enabled"])
+        self.assertFalse(comfy["running"])
+        self.assertEqual(comfy["reason"], "not_supported_gateway_integration_deferred")
+
+    def test_legacy_installer_status_cannot_advertise_comfyui(self):
+        from studio_core.services import local_ai_installer_service as installer
+
+        legacy = {
+            "default_provider": "stable_diffusion",
+            "providers": {"comfyui": {"enabled": True, "installed": True}},
+        }
+        with patch.object(installer, "read_json", return_value=legacy):
+            status = installer.get_local_ai_status()
+        self.assertEqual(status["default_provider"], "automatic1111")
+        self.assertFalse(status["providers"]["comfyui"]["enabled"])
+        self.assertFalse(status["providers"]["comfyui"]["supported"])
+        self.assertFalse(status["providers"]["comfyui"]["running"])
+
+    def test_comfyui_installer_is_disabled_and_never_clones_or_builds_launcher(self):
+        from studio_core.services import local_ai_installer_service as installer
+
+        paths = installer._build_paths(self.storage / "local_ai")
+        status = installer._initial_status(paths, "test")
+        self.assertEqual(status["default_provider"], "automatic1111")
+        self.assertFalse(status["providers"]["comfyui"]["enabled"])
+        self.assertFalse(status["providers"]["comfyui"]["supported"])
+        windows_script = installer._build_windows_setup_bat(paths)
+        linux_script = installer._build_linux_setup_sh(paths)
+        self.assertNotIn("git clone https://github.com/comfyanonymous/ComfyUI.git", windows_script)
+        self.assertNotIn("git clone https://github.com/comfyanonymous/ComfyUI.git", linux_script)
+        self.assertNotIn("start-comfyui", windows_script)
+        self.assertNotIn("start-comfyui", linux_script)
+
 if __name__ == "__main__":
     unittest.main()

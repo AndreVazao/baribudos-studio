@@ -51,3 +51,35 @@ This draft closes the remaining local-engine boundary work only where the implem
 3. No real data, real voice credentials, live provider, publication, cloud generation or user-PC operation is authorized by this draft.
 4. Managed engine token recovery across a Studio process restart is not implemented; use authenticated stop then start to rotate the process token. This lifecycle needs an end-to-end restart test.
 5. Issue #26 must remain open until the independent Muse review, all exact-SHA checks, Windows ACL runtime inspection, the engine restart lifecycle test, and the ComfyUI gateway decision are complete.
+
+
+## Decisão formal — 2026-12-16 (André)
+
+ComfyUI fica **fora dos motores suportados nesta fase**, por decisão expressa de André. Esta decisão não fecha a possibilidade de integração futura, mas nenhum componente do Studio pode instalar, iniciar, parar, consultar, enviar workflows ou descarregar resultados do ComfyUI nesta versão.
+
+### Estado implementado nesta fatia
+
+- O gestor de motores expõe ComfyUI como `supported=false`, `enabled=false`, `running=false`, com motivo explícito; não o inclui nos ciclos de arranque, reconciliação, shutdown ou health-check.
+- A API de gestão recusa arranque/paragem do identificador legado `stable_diffusion` com erro claro. O gerador de ilustrações recusa igualmente esse provider, antes de qualquer pedido HTTP ou criação de processo.
+- O instalador deixa de clonar, instalar ou configurar ComfyUI e grava o provider como desativado/não suportado. A interface deixa de o oferecer como opção e explica o estado.
+- O nome legado `stable_diffusion` é apenas reconhecido para devolver uma recusa explícita; não é uma rota para ComfyUI.
+
+### Costura de integração futura — não ativada
+
+O contrato previsto está isolado em `studio_core/services/comfyui_gateway_contract.py`. Uma implementação futura terá de cumprir o mesmo perímetro dos restantes motores geridos:
+
+1. Arranque/paragem exclusivamente através das rotas do gestor, após sessão bearer válida e autorização de operação owner/admin; nunca em startup, `ensure`, pipeline ou serviço interno.
+2. Ledger persistente com PID, instante de criação do processo e entrypoint absoluto validado. Paragem/reconciliação só depois de provar os três elementos; divergência implica recusa fail-closed.
+3. Raiz, executável, entrypoint, modelos e outputs resolvidos sob a raiz privada com os validadores de caminho existentes; URLs limitadas a loopback.
+4. Token aleatório efémero por processo, guardado apenas em memória do Studio e exigido pelo gateway em cada operação. O gateway autenticado não pode ser substituído pela API upstream sem autenticação do ComfyUI.
+5. Submissão de workflow, leitura de estado e transferência de output só depois do gateway validar token, projeto e caminhos. Os outputs são gravados apenas dentro da storage privada validada.
+
+O contrato define a fronteira tipada, não contém implementação executável, não cria rotas, não abre sockets e não ativa o motor. A integração requer uma fatia futura própria, testes negativos, revisão independente e aprovação pelos mesmos critérios de segurança.
+
+### Critérios negativos obrigatórios nesta fatia
+
+- Nenhum caminho de setup clona ou instala ComfyUI.
+- Nenhuma rota de gestor consegue arrancar/parar/consultar ComfyUI.
+- Nenhum gerador ou pipeline envia HTTP para ComfyUI ou lança processos; a tentativa devolve erro explícito.
+- A interface e a documentação não o anunciam como disponível.
+- A verificação de ACL NTFS em Windows real permanece pendente e reservada ao André.

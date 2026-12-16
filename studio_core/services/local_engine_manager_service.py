@@ -78,27 +78,29 @@ def _provider_runtime_url(provider: str, status: Dict[str, Any]) -> str:
     providers = _safe_dict(status.get("providers", {}))
     if provider == "automatic1111":
         return validate_loopback_api_url(_safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url", "http://127.0.0.1:7860")))
-    if provider == "stable_diffusion":
-        return validate_loopback_api_url(_safe_text(_safe_dict(providers.get("comfyui", {})).get("api_url", "http://127.0.0.1:8188")))
     return ""
 
 
 def _provider_health_path(provider: str) -> str:
     if provider == "automatic1111":
         return "/sdapi/v1/progress"
-    if provider == "stable_diffusion":
-        return "/system_stats"
     return ""
 
 
 def is_provider_running(provider: str) -> Dict[str, Any]:
+    provider = _safe_text(provider)
+    if provider == "stable_diffusion":
+        return {
+            "ok": False, "provider": provider, "supported": False, "running": False,
+            "reason": "not_supported_gateway_integration_deferred",
+        }
+    if provider != "automatic1111":
+        return {"ok": False, "provider": provider, "supported": False, "running": False, "reason": "provider_not_supported"}
     status = _load_local_ai_status()
     base_url = _provider_runtime_url(provider, status)
     health_path = _provider_health_path(provider)
     if not base_url or not health_path:
         return {"ok": False, "provider": provider, "running": False, "reason": "provider_not_configured"}
-    if provider == "stable_diffusion":
-        return {"ok": False, "provider": provider, "running": False, "reason": "comfyui_authenticated_gateway_not_implemented"}
     running = _check_http(f"{base_url.rstrip('/')}{health_path}", provider)
     return {"ok": True, "provider": provider, "running": running, "url": f"{base_url.rstrip('/')}{health_path}"}
 
@@ -184,7 +186,9 @@ def _mark_stopped(state: Dict[str, Any], provider: str, provider_state: Dict[str
 
 def stop_provider(provider: str) -> Dict[str, Any]:
     provider = _safe_text(provider)
-    if provider not in {"automatic1111", "stable_diffusion"}:
+    if provider == "stable_diffusion":
+        raise ValueError("ComfyUI não é suportado nesta versão; a integração futura exige gateway IPC autenticado.")
+    if provider != "automatic1111":
         raise ValueError("Provider inválido para paragem local.")
     state = _load_engine_state()
     provider_state = _safe_dict(state.get(provider, {}))
@@ -202,7 +206,7 @@ def reconcile_managed_engines_after_restart() -> Dict[str, Any]:
     """Stop only processes proven by the persisted PID/create-time/entrypoint ledger."""
     state = _load_engine_state()
     results: Dict[str, Any] = {}
-    for provider in ("automatic1111", "stable_diffusion"):
+    for provider in ("automatic1111",):
         provider_state = _safe_dict(state.get(provider, {}))
         if not provider_state.get("running") and not provider_state.get("pid"):
             _ENGINE_TOKENS.pop(provider, None)
@@ -224,7 +228,7 @@ def shutdown_managed_engines() -> Dict[str, Any]:
     """Stop every ledgered engine before the Studio process exits."""
     state = _load_engine_state()
     results: Dict[str, Any] = {}
-    for provider in ("automatic1111", "stable_diffusion"):
+    for provider in ("automatic1111",):
         provider_state = _safe_dict(state.get(provider, {}))
         if not provider_state.get("running") and not provider_state.get("pid"):
             _ENGINE_TOKENS.pop(provider, None)
@@ -245,7 +249,7 @@ def shutdown_managed_engines() -> Dict[str, Any]:
 def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
     provider = _safe_text(provider)
     if provider == "stable_diffusion":
-        raise ValueError("ComfyUI permanece desativado até existir gateway IPC autenticado.")
+        raise ValueError("ComfyUI não é suportado nesta versão; a integração futura exige gateway IPC autenticado.")
     if provider != "automatic1111":
         raise ValueError("Provider inválido para arranque local.")
 
@@ -338,6 +342,17 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
 
 
 def ensure_provider_running(provider: str) -> Dict[str, Any]:
+    provider = _safe_text(provider)
+    if provider == "stable_diffusion":
+        return {
+            "ok": False, "provider": provider, "supported": False, "running": False,
+            "action": "refused", "reason": "not_supported_gateway_integration_deferred",
+        }
+    if provider != "automatic1111":
+        return {
+            "ok": False, "provider": provider, "supported": False, "running": False,
+            "action": "refused", "reason": "provider_not_supported",
+        }
     info = is_provider_running(provider)
     if info.get("running", False):
         return {"ok": True, "provider": provider, "running": True, "action": "already_running"}
@@ -347,14 +362,19 @@ def ensure_provider_running(provider: str) -> Dict[str, Any]:
 def get_engine_manager_status() -> Dict[str, Any]:
     local_ai = _load_local_ai_status()
     engine_state = _load_engine_state()
-    comfy = is_provider_running("stable_diffusion")
     a1111 = is_provider_running("automatic1111")
+    default_provider = _safe_text(local_ai.get("default_provider", "automatic1111")) or "automatic1111"
+    if default_provider == "stable_diffusion":
+        default_provider = "automatic1111"
     return {
         "configured": bool(local_ai),
-        "default_provider": _safe_text(local_ai.get("default_provider", "stable_diffusion")) or "stable_diffusion",
+        "default_provider": default_provider,
         "providers": {
-            "stable_diffusion": {"running": bool(comfy.get("running", False)), "health": comfy, "state": _safe_dict(engine_state.get("stable_diffusion", {}))},
-            "automatic1111": {"running": bool(a1111.get("running", False)), "health": a1111, "state": _safe_dict(engine_state.get("automatic1111", {}))},
+            "comfyui": {
+                "supported": False, "enabled": False, "running": False,
+                "reason": "not_supported_gateway_integration_deferred",
+            },
+            "automatic1111": {"supported": True, "enabled": True, "running": bool(a1111.get("running", False)), "health": a1111, "state": _safe_dict(engine_state.get("automatic1111", {}))},
         },
         "updated_at": now_iso(),
     }

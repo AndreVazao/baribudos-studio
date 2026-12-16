@@ -66,7 +66,6 @@ def _ensure_dirs(paths: Dict[str, str]) -> None:
 
 def _build_windows_setup_bat(paths: Dict[str, str]) -> str:
     root = paths["root"]
-    comfy = paths["comfyui_root"]
     a1111 = paths["automatic1111_root"]
     models = paths["models_root"]
 
@@ -87,24 +86,10 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not exist "{comfy}" (
-  echo Cloning ComfyUI...
-  git clone https://github.com/comfyanonymous/ComfyUI.git "{comfy}"
-)
-
 if not exist "{a1111}" (
   echo Cloning Automatic1111...
   git clone https://github.com/AUTOMATIC1111/stable-diffusion-webui.git "{a1111}"
 )
-
-if not exist "{comfy}\\venv" (
-  echo Creating ComfyUI venv...
-  python -m venv "{comfy}\\venv"
-)
-
-call "{comfy}\\venv\\Scripts\\activate.bat"
-python -m pip install --upgrade pip
-if exist "{comfy}\\requirements.txt" pip install -r "{comfy}\\requirements.txt"
 
 if not exist "{a1111}\\venv" (
   echo Creating Automatic1111 venv...
@@ -119,9 +104,6 @@ echo Setup base concluido.
 echo Modelos devem ser colocados em:
 echo {models}
 echo.
-echo ComfyUI pronto em:
-echo {comfy}
-echo.
 echo Automatic1111 pronto em:
 echo {a1111}
 echo.
@@ -129,20 +111,6 @@ echo.
 exit /b 0
 """
 
-
-def _build_windows_start_comfy_bat(paths: Dict[str, str]) -> str:
-    comfy = paths["comfyui_root"]
-    outputs = paths["outputs_root"]
-
-    return f"""@echo off
-setlocal
-cd /d "{comfy}"
-
-if exist "venv\\Scripts\\activate.bat" call "venv\\Scripts\\activate.bat"
-
-set COMFYUI_OUTPUT_DIRECTORY={outputs}
-python main.py --listen 127.0.0.1 --port 8188
-"""
 
 
 def _build_windows_start_a1111_bat(paths: Dict[str, str]) -> str:
@@ -157,7 +125,6 @@ call webui-user.bat
 
 
 def _build_linux_setup_sh(paths: Dict[str, str]) -> str:
-    comfy = paths["comfyui_root"]
     a1111 = paths["automatic1111_root"]
     models = paths["models_root"]
 
@@ -169,24 +136,9 @@ echo "[Baribudos Studio] Local AI setup started..."
 command -v git >/dev/null 2>&1 || {{ echo "Git nao encontrado"; exit 1; }}
 command -v python3 >/dev/null 2>&1 || {{ echo "Python3 nao encontrado"; exit 1; }}
 
-if [ ! -d "{comfy}" ]; then
-  git clone https://github.com/comfyanonymous/ComfyUI.git "{comfy}"
-fi
-
 if [ ! -d "{a1111}" ]; then
   git clone https://github.com/AUTOMATIC1111/stable-diffusion-webui.git "{a1111}"
 fi
-
-if [ ! -d "{comfy}/venv" ]; then
-  python3 -m venv "{comfy}/venv"
-fi
-
-source "{comfy}/venv/bin/activate"
-python -m pip install --upgrade pip
-if [ -f "{comfy}/requirements.txt" ]; then
-  pip install -r "{comfy}/requirements.txt"
-fi
-deactivate
 
 if [ ! -d "{a1111}/venv" ]; then
   python3 -m venv "{a1111}/venv"
@@ -198,18 +150,6 @@ echo "Modelos devem ser colocados em:"
 echo "{models}"
 """
 
-
-def _build_linux_start_comfy_sh(paths: Dict[str, str]) -> str:
-    comfy = paths["comfyui_root"]
-    outputs = paths["outputs_root"]
-
-    return f"""#!/usr/bin/env bash
-set -e
-cd "{comfy}"
-source venv/bin/activate || true
-export COMFYUI_OUTPUT_DIRECTORY="{outputs}"
-python main.py --listen 127.0.0.1 --port 8188
-"""
 
 
 def _build_linux_start_a1111_sh(paths: Dict[str, str]) -> str:
@@ -246,9 +186,11 @@ def _initial_status(paths: Dict[str, str], os_name: str) -> Dict[str, Any]:
         },
         "providers": {
             "comfyui": {
-                "installed": Path(paths["comfyui_root"]).exists(),
-                "api_url": "http://127.0.0.1:8188",
-                "enabled": True,
+                "installed": False,
+                "api_url": "",
+                "enabled": False,
+                "supported": False,
+                "reason": "not_supported_gateway_integration_deferred",
             },
             "automatic1111": {
                 "installed": Path(paths["automatic1111_root"]).exists(),
@@ -260,7 +202,7 @@ def _initial_status(paths: Dict[str, str], os_name: str) -> Dict[str, Any]:
                 "enabled": False,
             },
         },
-        "default_provider": "stable_diffusion",
+        "default_provider": "automatic1111",
     }
 
 
@@ -295,8 +237,19 @@ def setup_local_ai_installer(payload: Dict[str, Any] | None = None) -> Dict[str,
 
 def get_local_ai_status() -> Dict[str, Any]:
     status = _safe_dict(read_json(LOCAL_AI_STATUS_FILE, {}))
-    # Older local status files may still advertise the removed placeholder fallback.
+    # Normalize legacy records so older installations cannot advertise ComfyUI.
     status.pop("fallback_provider", None)
+    providers = _safe_dict(status.get("providers", {}))
+    providers["comfyui"] = {
+        **_safe_dict(providers.get("comfyui", {})),
+        "enabled": False,
+        "supported": False,
+        "running": False,
+        "reason": "not_supported_gateway_integration_deferred",
+    }
+    status["providers"] = providers
+    if status.get("default_provider") == "stable_diffusion":
+        status["default_provider"] = "automatic1111"
     return status
 
 
@@ -306,7 +259,7 @@ def set_local_ai_default_provider(provider: str) -> Dict[str, Any]:
     if not status:
         raise ValueError("Local AI installer ainda não foi configurado.")
 
-    allowed = {"stable_diffusion", "automatic1111", "openai"}
+    allowed = {"automatic1111"}
     if provider not in allowed:
         raise ValueError("Provider inválido.")
 
