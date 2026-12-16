@@ -298,14 +298,14 @@ class LocalEngineSecurityTests(unittest.TestCase):
                 local_engine_manager_route.start({"provider": "stable_diffusion"})
             with self.assertRaises(HTTPException) as stop_error:
                 local_engine_manager_route.stop({"provider": "stable_diffusion"})
-            with self.assertRaises(HTTPException) as ensure_error:
-                local_engine_manager_route.ensure({"provider": "stable_diffusion"})
+            ensure_result = local_engine_manager_route.ensure({"provider": "stable_diffusion"})
         self.assertEqual(start_error.exception.status_code, 400)
         self.assertIn("não é suportado nesta versão", str(start_error.exception.detail))
         self.assertEqual(stop_error.exception.status_code, 400)
         self.assertIn("não é suportado nesta versão", str(stop_error.exception.detail))
-        self.assertEqual(ensure_error.exception.status_code, 400)
-        self.assertIn("not_supported_gateway_integration_deferred", str(ensure_error.exception.detail))
+        self.assertFalse(ensure_result["ok"])
+        self.assertFalse(ensure_result["supported"])
+        self.assertEqual(ensure_result["reason"], "not_supported_gateway_integration_deferred")
         spawn.assert_not_called()
 
     def test_comfyui_pipeline_refuses_before_project_or_job_side_effects(self):
