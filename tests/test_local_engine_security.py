@@ -262,5 +262,57 @@ class LocalEngineSecurityTests(unittest.TestCase):
 
 
 
+    def test_comfyui_is_disabled_across_manager_and_generation_paths(self):
+        from studio_core.services import illustration_provider_service as illustration
+
+        with patch.object(local_engine_manager_service, "spawn_fixed_process") as spawn:
+            with self.assertRaisesRegex(ValueError, "não é suportado nesta versão"):
+                local_engine_manager_service.start_provider("stable_diffusion")
+            with self.assertRaisesRegex(ValueError, "não é suportado nesta versão"):
+                local_engine_manager_service.stop_provider("stable_diffusion")
+        spawn.assert_not_called()
+
+        refused = illustration.generate_illustration("Uma floresta", provider="stable_diffusion")
+        self.assertFalse(refused["ok"])
+        self.assertFalse(refused["fallback_used"])
+        self.assertEqual(refused["error"], "comfyui_not_supported_gateway_integration_deferred")
+        with patch.object(illustration, "_http_json") as http, patch.object(
+            illustration, "_http_get_json"
+        ) as http_get, patch.object(illustration, "_download_file") as download:
+            with self.assertRaisesRegex(RuntimeError, "comfyui_not_supported_gateway_integration_deferred"):
+                illustration.generate_comfyui("Uma floresta")
+        http.assert_not_called()
+        http_get.assert_not_called()
+        download.assert_not_called()
+
+    def test_comfyui_is_not_health_checked_or_commanded_by_manager_status(self):
+        with patch.object(local_engine_manager_service, "_load_local_ai_status", return_value={}), patch.object(
+            local_engine_manager_service, "_load_engine_state", return_value={}
+        ), patch.object(
+            local_engine_manager_service, "is_provider_running", return_value={"running": False}
+        ) as health:
+            status = local_engine_manager_service.get_engine_manager_status()
+        health.assert_called_once_with("automatic1111")
+        comfy = status["providers"]["comfyui"]
+        self.assertFalse(comfy["supported"])
+        self.assertFalse(comfy["enabled"])
+        self.assertFalse(comfy["running"])
+        self.assertEqual(comfy["reason"], "not_supported_gateway_integration_deferred")
+
+    def test_comfyui_installer_is_disabled_and_never_clones_or_builds_launcher(self):
+        from studio_core.services import local_ai_installer_service as installer
+
+        paths = installer._build_paths(self.storage / "local_ai")
+        status = installer._initial_status(paths, "test")
+        self.assertEqual(status["default_provider"], "automatic1111")
+        self.assertFalse(status["providers"]["comfyui"]["enabled"])
+        self.assertFalse(status["providers"]["comfyui"]["supported"])
+        windows_script = installer._build_windows_setup_bat(paths)
+        linux_script = installer._build_linux_setup_sh(paths)
+        self.assertNotIn("git clone https://github.com/comfyanonymous/ComfyUI.git", windows_script)
+        self.assertNotIn("git clone https://github.com/comfyanonymous/ComfyUI.git", linux_script)
+        self.assertNotIn("start-comfyui", windows_script)
+        self.assertNotIn("start-comfyui", linux_script)
+
 if __name__ == "__main__":
     unittest.main()
