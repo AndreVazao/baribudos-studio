@@ -292,6 +292,36 @@ class LocalEngineSecurityTests(unittest.TestCase):
         http_get.assert_not_called()
         download.assert_not_called()
 
+    def test_comfyui_api_routes_return_explicit_refusal(self):
+        with patch.object(local_engine_manager_service, "spawn_fixed_process") as spawn:
+            with self.assertRaises(HTTPException) as start_error:
+                local_engine_manager_route.start({"provider": "stable_diffusion"})
+            with self.assertRaises(HTTPException) as stop_error:
+                local_engine_manager_route.stop({"provider": "stable_diffusion"})
+            with self.assertRaises(HTTPException) as ensure_error:
+                local_engine_manager_route.ensure({"provider": "stable_diffusion"})
+        self.assertEqual(start_error.exception.status_code, 400)
+        self.assertIn("não é suportado nesta versão", str(start_error.exception.detail))
+        self.assertEqual(stop_error.exception.status_code, 400)
+        self.assertIn("não é suportado nesta versão", str(stop_error.exception.detail))
+        self.assertEqual(ensure_error.exception.status_code, 400)
+        self.assertIn("not_supported_gateway_integration_deferred", str(ensure_error.exception.detail))
+        spawn.assert_not_called()
+
+    def test_comfyui_pipeline_refuses_before_project_or_job_side_effects(self):
+        from studio_core.services import illustration_generation_runtime_service as runtime
+
+        with patch.object(runtime, "_get_project") as get_project, patch.object(
+            runtime, "ensure_provider_running"
+        ) as ensure, patch.object(runtime, "generate_illustration") as generate:
+            with self.assertRaisesRegex(ValueError, "não é suportado nesta versão"):
+                runtime.run_local_illustration_generation(
+                    "test-project", {"provider": "stable_diffusion", "auto_start": True}
+                )
+        get_project.assert_not_called()
+        ensure.assert_not_called()
+        generate.assert_not_called()
+
     def test_comfyui_is_not_health_checked_or_commanded_by_manager_status(self):
         with patch.object(local_engine_manager_service, "_load_local_ai_status", return_value={}), patch.object(
             local_engine_manager_service, "_load_engine_state", return_value={}
