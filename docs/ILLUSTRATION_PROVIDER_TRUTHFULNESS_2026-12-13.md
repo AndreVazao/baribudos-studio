@@ -8,7 +8,7 @@ This makes the existence of an image file an unreliable signal that a real illus
 
 ## Changes in this patch
 
-- The default provider is now selected through `BARIBUDOS_ILLUSTRATION_PROVIDER`; absent configuration selects the local ComfyUI/Stable Diffusion adapter.
+- The default provider is `automatic1111`; ComfyUI is not supported or selectable in this release.
 - `local_basic` is explicitly non-production and fails with `local_basic_is_placeholder_not_a_real_illustration_provider`.
 - The current `openai` image option fails explicitly because a real image API adapter is not implemented. It no longer pretends to generate an image.
 - Provider errors never fall back to a placeholder.
@@ -22,8 +22,9 @@ This makes the existence of an image file an unreliable signal that a real illus
 
 Set one of the following in the Studio runtime environment:
 
-- `BARIBUDOS_ILLUSTRATION_PROVIDER=stable_diffusion` for ComfyUI at `BARIBUDOS_COMFYUI_URL` (default local URL).
-- `BARIBUDOS_ILLUSTRATION_PROVIDER=automatic1111` for Automatic1111 at `BARIBUDOS_A1111_URL`.
+- `BARIBUDOS_ILLUSTRATION_PROVIDER=automatic1111` for the supported Automatic1111 local engine at `BARIBUDOS_A1111_URL`.
+
+ComfyUI is disabled by the 2026-12-16 owner decision. It must not be installed, started, queried or used until a separately reviewed authenticated gateway is implemented. See `docs/security/2026-12-14-ipc-local-engines-windows-acls.md`.
 
 The selected engine must be installed, running, and have a compatible model configured. This patch does not install a model, call a paid image API, or create credentials. A missing/unavailable local engine now produces a visible error instead of fake artwork.
 
