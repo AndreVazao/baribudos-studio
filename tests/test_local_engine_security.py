@@ -275,6 +275,7 @@ class LocalEngineSecurityTests(unittest.TestCase):
             ensure = local_engine_manager_service.ensure_provider_running("stable_diffusion")
         spawn.assert_not_called()
         health.assert_not_called()
+        self.assertFalse(local_engine_manager_service.is_provider_running("stable_diffusion")["supported"])
         self.assertFalse(ensure["ok"])
         self.assertFalse(ensure["supported"])
         self.assertEqual(ensure["reason"], "not_supported_gateway_integration_deferred")
@@ -322,13 +323,17 @@ class LocalEngineSecurityTests(unittest.TestCase):
         generate.assert_not_called()
 
     def test_comfyui_is_not_health_checked_or_commanded_by_manager_status(self):
-        with patch.object(local_engine_manager_service, "_load_local_ai_status", return_value={}), patch.object(
+        with patch.object(
+            local_engine_manager_service, "_load_local_ai_status",
+            return_value={"default_provider": "stable_diffusion"},
+        ), patch.object(
             local_engine_manager_service, "_load_engine_state", return_value={}
         ), patch.object(
             local_engine_manager_service, "is_provider_running", return_value={"running": False}
         ) as health:
             status = local_engine_manager_service.get_engine_manager_status()
         health.assert_called_once_with("automatic1111")
+        self.assertEqual(status["default_provider"], "automatic1111")
         comfy = status["providers"]["comfyui"]
         self.assertFalse(comfy["supported"])
         self.assertFalse(comfy["enabled"])
