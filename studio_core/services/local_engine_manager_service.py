@@ -78,13 +78,13 @@ def _provider_runtime_url(provider: str, status: Dict[str, Any]) -> str:
     providers = _safe_dict(status.get("providers", {}))
     if provider == "automatic1111":
         return validate_loopback_api_url(_safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url", "http://127.0.0.1:7860")))
-remove runtime comfy URL    return ""
+    return ""
 
 
 def _provider_health_path(provider: str) -> str:
     if provider == "automatic1111":
         return "/sdapi/v1/progress"
-remove comfy health path    return ""
+    return ""
 
 
 def is_provider_running(provider: str) -> Dict[str, Any]:
@@ -93,7 +93,7 @@ def is_provider_running(provider: str) -> Dict[str, Any]:
     health_path = _provider_health_path(provider)
     if not base_url or not health_path:
         return {"ok": False, "provider": provider, "running": False, "reason": "provider_not_configured"}
-remove comfy health command    running = _check_http(f"{base_url.rstrip('/')}{health_path}", provider)
+    running = _check_http(f"{base_url.rstrip('/')}{health_path}", provider)
     return {"ok": True, "provider": provider, "running": running, "url": f"{base_url.rstrip('/')}{health_path}"}
 
 
