@@ -76,7 +76,7 @@ def _provider_url_from_status(provider: str) -> str:
     if provider == "automatic1111":
         return validate_loopback_api_url(_safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url")) or DEFAULT_A1111_URL)
 
-remove comfy endpoint resolution    return ""
+    return ""
 
 
 def generate_placeholder_image(prompt: str, output_path: Path) -> None:
