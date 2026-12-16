@@ -72,7 +72,7 @@ def _persist_project_job_results(project_id: str, project_jobs: List[Dict[str, A
 
 def run_local_illustration_generation(project_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = payload or {}
-    provider = str(payload.get("provider", "stable_diffusion")).strip() or "stable_diffusion"
+    provider = str(payload.get("provider", "automatic1111")).strip() or "automatic1111"
     auto_start = bool(payload.get("auto_start", True))
     project = _get_project(project_id)
     if not project:
