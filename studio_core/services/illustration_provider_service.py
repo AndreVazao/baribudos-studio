@@ -3,8 +3,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import time
-import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict
@@ -52,17 +50,6 @@ def _http_json(url: str, payload: Dict[str, Any], timeout: int = 300, auth_token
         return json.loads(raw) if raw else {}
 
 
-def _http_get_json(url: str, timeout: int = 180) -> Dict[str, Any]:
-    req = urllib.request.Request(url, method="GET")
-    with urllib.request.urlopen(req, timeout=timeout) as res:
-        raw = res.read().decode("utf-8")
-        return json.loads(raw) if raw else {}
-
-
-def _download_file(url: str, output_path: Path, timeout: int = 300) -> None:
-    req = urllib.request.Request(url, method="GET")
-    with urllib.request.urlopen(req, timeout=timeout) as res:
-        output_path.write_bytes(res.read())
 
 
 def _load_local_ai_status() -> Dict[str, Any]:
@@ -135,89 +122,6 @@ def _build_final_prompt(prompt: str, saga_style: Dict[str, Any] | None = None) -
     return final_prompt.strip()
 
 
-def _comfyui_basic_workflow(prompt: str) -> Dict[str, Any]:
-    return {
-        "3": {
-            "inputs": {
-                "seed": int(time.time() * 1000) % 2147483647,
-                "steps": 22,
-                "cfg": 7,
-                "sampler_name": "euler",
-                "scheduler": "normal",
-                "denoise": 1,
-                "model": ["4", 0],
-                "positive": ["6", 0],
-                "negative": ["7", 0],
-                "latent_image": ["5", 0],
-            },
-            "class_type": "KSampler",
-        },
-        "4": {
-            "inputs": {
-                "ckpt_name": "v1-5-pruned-emaonly.safetensors",
-            },
-            "class_type": "CheckpointLoaderSimple",
-        },
-        "5": {
-            "inputs": {
-                "width": 1024,
-                "height": 1024,
-                "batch_size": 1,
-            },
-            "class_type": "EmptyLatentImage",
-        },
-        "6": {
-            "inputs": {
-                "text": prompt,
-                "clip": ["4", 1],
-            },
-            "class_type": "CLIPTextEncode",
-        },
-        "7": {
-            "inputs": {
-                "text": "low quality, blurry, distorted, deformed, extra limbs, bad anatomy, text, watermark",
-                "clip": ["4", 1],
-            },
-            "class_type": "CLIPTextEncode",
-        },
-        "8": {
-            "inputs": {
-                "samples": ["3", 0],
-                "vae": ["4", 2],
-            },
-            "class_type": "VAEDecode",
-        },
-        "9": {
-            "inputs": {
-                "filename_prefix": "baribudos_studio",
-                "images": ["8", 0],
-            },
-            "class_type": "SaveImage",
-        },
-    }
-
-
-def _comfyui_history_image_url(base_url: str, history: Dict[str, Any], prompt_id: str) -> str:
-    prompt_data = _safe_dict(history.get(prompt_id, {}))
-    outputs = _safe_dict(prompt_data.get("outputs", {}))
-
-    for _, node_output in outputs.items():
-        node_dict = _safe_dict(node_output)
-        images = node_dict.get("images", [])
-        if isinstance(images, list) and images:
-            img = _safe_dict(images[0])
-            filename = _safe_text(img.get("filename"))
-            subfolder = _safe_text(img.get("subfolder"))
-            img_type = _safe_text(img.get("type", "output")) or "output"
-            if filename:
-                query = urllib.parse.urlencode({
-                    "filename": filename,
-                    "subfolder": subfolder,
-                    "type": img_type,
-                })
-                return f"{base_url}/view?{query}"
-
-    return ""
 
 
 def generate_comfyui(prompt: str, saga_style: Dict[str, Any] | None = None, base_url: str | None = None) -> str:
