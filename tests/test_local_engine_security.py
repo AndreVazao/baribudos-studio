@@ -284,13 +284,12 @@ class LocalEngineSecurityTests(unittest.TestCase):
         self.assertFalse(refused["fallback_used"])
         self.assertEqual(refused["error"], "comfyui_not_supported_gateway_integration_deferred")
         with patch.object(illustration, "_http_json") as http, patch.object(
-            illustration, "_http_get_json"
-        ) as http_get, patch.object(illustration, "_download_file") as download:
+            illustration.urllib.request, "urlopen"
+        ) as urlopen:
             with self.assertRaisesRegex(RuntimeError, "comfyui_not_supported_gateway_integration_deferred"):
                 illustration.generate_comfyui("Uma floresta")
         http.assert_not_called()
-        http_get.assert_not_called()
-        download.assert_not_called()
+        urlopen.assert_not_called()
 
     def test_comfyui_api_routes_return_explicit_refusal(self):
         with patch.object(local_engine_manager_service, "spawn_fixed_process") as spawn:
