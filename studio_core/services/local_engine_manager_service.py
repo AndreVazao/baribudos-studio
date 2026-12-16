@@ -332,6 +332,17 @@ def start_provider(provider: str, timeout_seconds: int = 60) -> Dict[str, Any]:
 
 
 def ensure_provider_running(provider: str) -> Dict[str, Any]:
+    provider = _safe_text(provider)
+    if provider == "stable_diffusion":
+        return {
+            "ok": False, "provider": provider, "supported": False, "running": False,
+            "action": "refused", "reason": "not_supported_gateway_integration_deferred",
+        }
+    if provider != "automatic1111":
+        return {
+            "ok": False, "provider": provider, "supported": False, "running": False,
+            "action": "refused", "reason": "provider_not_supported",
+        }
     info = is_provider_running(provider)
     if info.get("running", False):
         return {"ok": True, "provider": provider, "running": True, "action": "already_running"}
