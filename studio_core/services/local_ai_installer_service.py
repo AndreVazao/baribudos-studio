@@ -237,8 +237,19 @@ def setup_local_ai_installer(payload: Dict[str, Any] | None = None) -> Dict[str,
 
 def get_local_ai_status() -> Dict[str, Any]:
     status = _safe_dict(read_json(LOCAL_AI_STATUS_FILE, {}))
-    # Older local status files may still advertise the removed placeholder fallback.
+    # Normalize legacy records so older installations cannot advertise ComfyUI.
     status.pop("fallback_provider", None)
+    providers = _safe_dict(status.get("providers", {}))
+    providers["comfyui"] = {
+        **_safe_dict(providers.get("comfyui", {})),
+        "enabled": False,
+        "supported": False,
+        "running": False,
+        "reason": "not_supported_gateway_integration_deferred",
+    }
+    status["providers"] = providers
+    if status.get("default_provider") == "stable_diffusion":
+        status["default_provider"] = "automatic1111"
     return status
 
 
