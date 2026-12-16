@@ -299,6 +299,20 @@ class LocalEngineSecurityTests(unittest.TestCase):
         self.assertFalse(comfy["running"])
         self.assertEqual(comfy["reason"], "not_supported_gateway_integration_deferred")
 
+    def test_legacy_installer_status_cannot_advertise_comfyui(self):
+        from studio_core.services import local_ai_installer_service as installer
+
+        legacy = {
+            "default_provider": "stable_diffusion",
+            "providers": {"comfyui": {"enabled": True, "installed": True}},
+        }
+        with patch.object(installer, "read_json", return_value=legacy):
+            status = installer.get_local_ai_status()
+        self.assertEqual(status["default_provider"], "automatic1111")
+        self.assertFalse(status["providers"]["comfyui"]["enabled"])
+        self.assertFalse(status["providers"]["comfyui"]["supported"])
+        self.assertFalse(status["providers"]["comfyui"]["running"])
+
     def test_comfyui_installer_is_disabled_and_never_clones_or_builds_launcher(self):
         from studio_core.services import local_ai_installer_service as installer
 
