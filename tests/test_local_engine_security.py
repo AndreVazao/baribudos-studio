@@ -265,12 +265,19 @@ class LocalEngineSecurityTests(unittest.TestCase):
     def test_comfyui_is_disabled_across_manager_and_generation_paths(self):
         from studio_core.services import illustration_provider_service as illustration
 
-        with patch.object(local_engine_manager_service, "spawn_fixed_process") as spawn:
+        with patch.object(local_engine_manager_service, "spawn_fixed_process") as spawn, patch.object(
+            local_engine_manager_service, "is_provider_running"
+        ) as health:
             with self.assertRaisesRegex(ValueError, "não é suportado nesta versão"):
                 local_engine_manager_service.start_provider("stable_diffusion")
             with self.assertRaisesRegex(ValueError, "não é suportado nesta versão"):
                 local_engine_manager_service.stop_provider("stable_diffusion")
+            ensure = local_engine_manager_service.ensure_provider_running("stable_diffusion")
         spawn.assert_not_called()
+        health.assert_not_called()
+        self.assertFalse(ensure["ok"])
+        self.assertFalse(ensure["supported"])
+        self.assertEqual(ensure["reason"], "not_supported_gateway_integration_deferred")
 
         refused = illustration.generate_illustration("Uma floresta", provider="stable_diffusion")
         self.assertFalse(refused["ok"])
