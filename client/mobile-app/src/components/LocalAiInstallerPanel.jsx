@@ -52,27 +52,16 @@ export default function LocalAiInstallerPanel() {
   return (
     <div>
       <h2>Local AI</h2>
+      <p role="status">ComfyUI não é suportado nesta versão. A integração futura depende de um gateway IPC autenticado e permanece desativada.</p>
 
       <button onClick={setup}>Setup</button>
-
-      <button onClick={() => ensure("stable_diffusion")}>
-        Ensure SD
-      </button>
 
       <button onClick={() => ensure("automatic1111")}>
         Ensure A1111
       </button>
 
-      <button onClick={() => stop("stable_diffusion")}>
-        Stop SD
-      </button>
-
       <button onClick={() => stop("automatic1111")}>
         Stop A1111
-      </button>
-
-      <button onClick={() => setDefault("stable_diffusion")}>
-        Default SD
       </button>
 
       <button onClick={() => setDefault("automatic1111")}>
