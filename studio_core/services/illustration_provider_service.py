@@ -17,8 +17,7 @@ from studio_core.core.storage import read_json
 from studio_core.services.local_engine_manager_service import get_engine_auth_token
 from studio_core.services.local_engine_security import validate_loopback_api_url
 
-DEFAULT_PROVIDER = os.getenv("BARIBUDOS_ILLUSTRATION_PROVIDER", "stable_diffusion").strip() or "stable_diffusion"
-DEFAULT_COMFYUI_URL = os.getenv("BARIBUDOS_COMFYUI_URL", "http://127.0.0.1:8188").strip()
+DEFAULT_PROVIDER = os.getenv("BARIBUDOS_ILLUSTRATION_PROVIDER", "automatic1111").strip() or "automatic1111"
 DEFAULT_A1111_URL = os.getenv("BARIBUDOS_A1111_URL", "http://127.0.0.1:7860").strip()
 LOCAL_AI_STATUS_FILE = "data/local_ai_status.json"
 
@@ -77,10 +76,7 @@ def _provider_url_from_status(provider: str) -> str:
     if provider == "automatic1111":
         return validate_loopback_api_url(_safe_text(_safe_dict(providers.get("automatic1111", {})).get("api_url")) or DEFAULT_A1111_URL)
 
-    if provider == "stable_diffusion":
-        return _safe_text(_safe_dict(providers.get("comfyui", {})).get("api_url")) or DEFAULT_COMFYUI_URL
-
-    return ""
+remove comfy endpoint resolution    return ""
 
 
 def generate_placeholder_image(prompt: str, output_path: Path) -> None:
@@ -225,28 +221,7 @@ def _comfyui_history_image_url(base_url: str, history: Dict[str, Any], prompt_id
 
 
 def generate_comfyui(prompt: str, saga_style: Dict[str, Any] | None = None, base_url: str | None = None) -> str:
-    # ComfyUI has no supported authentication gate in this distribution; fail closed.
-    get_engine_auth_token("stable_diffusion")
-    final_prompt = _build_final_prompt(prompt, saga_style=saga_style)
-    workflow = _comfyui_basic_workflow(final_prompt)
-    comfy_url = _safe_text(base_url) or _provider_url_from_status("stable_diffusion") or DEFAULT_COMFYUI_URL
-
-    response = _http_json(f"{comfy_url}/prompt", {"prompt": workflow})
-    prompt_id = _safe_text(response.get("prompt_id"))
-    if not prompt_id:
-        raise RuntimeError("ComfyUI não devolveu prompt_id.")
-
-    started = time.time()
-    while time.time() - started < 600:
-        time.sleep(2)
-        history = _http_get_json(f"{comfy_url}/history/{prompt_id}")
-        image_url = _comfyui_history_image_url(comfy_url, history, prompt_id)
-        if image_url:
-            output_path = _generated_dir() / f"illustration_{uuid4()}.png"
-            _download_file(image_url, output_path)
-            return str(output_path)
-
-    raise RuntimeError("Timeout à espera da geração ComfyUI.")
+    raise RuntimeError("comfyui_not_supported_gateway_integration_deferred")
 
 
 def generate_automatic1111(prompt: str, saga_style: Dict[str, Any] | None = None, base_url: str | None = None) -> str:
@@ -285,7 +260,7 @@ def generate_automatic1111(prompt: str, saga_style: Dict[str, Any] | None = None
 
 
 def generate_stable_diffusion(prompt: str, saga_style: Dict[str, Any] | None = None) -> str:
-    return generate_comfyui(prompt, saga_style=saga_style)
+    raise RuntimeError("comfyui_not_supported_gateway_integration_deferred")
 
 
 def generate_cloud_openai(prompt: str, saga_style: Dict[str, Any] | None = None) -> str:
@@ -298,7 +273,14 @@ def generate_illustration(
     saga_style: Dict[str, Any] | None = None
 ) -> Dict[str, Any]:
     selected_provider = _safe_text(provider or DEFAULT_PROVIDER) or DEFAULT_PROVIDER
-    allowed = {"stable_diffusion", "automatic1111", "openai", "local_basic"}
+    if selected_provider == "stable_diffusion":
+        return {
+            "id": str(uuid4()), "provider": selected_provider, "prompt": prompt,
+            "ok": False, "fallback_used": False,
+            "error": "comfyui_not_supported_gateway_integration_deferred",
+        }
+
+    allowed = {"automatic1111", "openai", "local_basic"}
 
     if selected_provider not in allowed:
         return {
