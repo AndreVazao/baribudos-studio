@@ -104,9 +104,6 @@ echo Setup base concluido.
 echo Modelos devem ser colocados em:
 echo {models}
 echo.
-echo ComfyUI pronto em:
-echo {comfy}
-echo.
 echo Automatic1111 pronto em:
 echo {a1111}
 echo.
@@ -114,20 +111,6 @@ echo.
 exit /b 0
 """
 
-
-def _build_windows_start_comfy_bat(paths: Dict[str, str]) -> str:
-    comfy = paths["comfyui_root"]
-    outputs = paths["outputs_root"]
-
-    return f"""@echo off
-setlocal
-cd /d "{comfy}"
-
-if exist "venv\\Scripts\\activate.bat" call "venv\\Scripts\\activate.bat"
-
-set COMFYUI_OUTPUT_DIRECTORY={outputs}
-python main.py --listen 127.0.0.1 --port 8188
-"""
 
 
 def _build_windows_start_a1111_bat(paths: Dict[str, str]) -> str:
@@ -167,18 +150,6 @@ echo "Modelos devem ser colocados em:"
 echo "{models}"
 """
 
-
-def _build_linux_start_comfy_sh(paths: Dict[str, str]) -> str:
-    comfy = paths["comfyui_root"]
-    outputs = paths["outputs_root"]
-
-    return f"""#!/usr/bin/env bash
-set -e
-cd "{comfy}"
-source venv/bin/activate || true
-export COMFYUI_OUTPUT_DIRECTORY="{outputs}"
-python main.py --listen 127.0.0.1 --port 8188
-"""
 
 
 def _build_linux_start_a1111_sh(paths: Dict[str, str]) -> str:
