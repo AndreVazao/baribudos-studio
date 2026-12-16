@@ -88,6 +88,14 @@ def _provider_health_path(provider: str) -> str:
 
 
 def is_provider_running(provider: str) -> Dict[str, Any]:
+    provider = _safe_text(provider)
+    if provider == "stable_diffusion":
+        return {
+            "ok": False, "provider": provider, "supported": False, "running": False,
+            "reason": "not_supported_gateway_integration_deferred",
+        }
+    if provider != "automatic1111":
+        return {"ok": False, "provider": provider, "supported": False, "running": False, "reason": "provider_not_supported"}
     status = _load_local_ai_status()
     base_url = _provider_runtime_url(provider, status)
     health_path = _provider_health_path(provider)
@@ -178,8 +186,10 @@ def _mark_stopped(state: Dict[str, Any], provider: str, provider_state: Dict[str
 
 def stop_provider(provider: str) -> Dict[str, Any]:
     provider = _safe_text(provider)
-    if provider != "automatic1111":
+    if provider == "stable_diffusion":
         raise ValueError("ComfyUI não é suportado nesta versão; a integração futura exige gateway IPC autenticado.")
+    if provider != "automatic1111":
+        raise ValueError("Provider inválido para paragem local.")
     state = _load_engine_state()
     provider_state = _safe_dict(state.get(provider, {}))
     result = _terminate_managed_process(provider_state)
@@ -353,9 +363,12 @@ def get_engine_manager_status() -> Dict[str, Any]:
     local_ai = _load_local_ai_status()
     engine_state = _load_engine_state()
     a1111 = is_provider_running("automatic1111")
+    default_provider = _safe_text(local_ai.get("default_provider", "automatic1111")) or "automatic1111"
+    if default_provider == "stable_diffusion":
+        default_provider = "automatic1111"
     return {
         "configured": bool(local_ai),
-        "default_provider": _safe_text(local_ai.get("default_provider", "automatic1111")) or "automatic1111",
+        "default_provider": default_provider,
         "providers": {
             "comfyui": {
                 "supported": False, "enabled": False, "running": False,
