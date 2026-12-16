@@ -35,7 +35,7 @@ class IllustrationRuntimeFailClosedTests(unittest.TestCase):
         patches = self._runtime_patches()
         with patches[0], patches[1], patches[2], patches[3], \
              patch.object(runtime, "generate_illustration", return_value={
-                 "ok": False, "error": "comfyui_offline", "provider": "stable_diffusion"
+                 "ok": False, "error": "comfyui_offline", "provider": "automatic1111"
              }), patch.object(runtime, "attach_generated_frame_images") as attach, \
              patch.object(runtime, "write_json") as write_jobs, \
              patch.object(runtime, "update_json_item", side_effect=lambda _path, _id, updater: updater(self.project)):
@@ -54,7 +54,7 @@ class IllustrationRuntimeFailClosedTests(unittest.TestCase):
         patches = self._runtime_patches(jobs=self.jobs[:1])
         with patches[0], patches[1], patches[2], patches[3], \
              patch.object(runtime, "generate_illustration", return_value={
-                 "ok": True, "file_path": "/tmp/does-not-exist-baribudos.png", "provider": "stable_diffusion"
+                 "ok": True, "file_path": "/tmp/does-not-exist-baribudos.png", "provider": "automatic1111"
              }), patch.object(runtime, "attach_generated_frame_images") as attach, \
              patch.object(runtime, "write_json") as write_jobs, \
              patch.object(runtime, "update_json_item", side_effect=lambda _path, _id, updater: updater(self.project)):
@@ -70,8 +70,8 @@ class IllustrationRuntimeFailClosedTests(unittest.TestCase):
             first_image = Path(temp) / "generated-one.png"
             first_image.write_bytes(b"valid-nonempty-test-image")
             results = [
-                {"ok": True, "file_path": str(first_image), "provider": "stable_diffusion"},
-                {"ok": False, "error": "second_image_failed", "provider": "stable_diffusion"},
+                {"ok": True, "file_path": str(first_image), "provider": "automatic1111"},
+                {"ok": False, "error": "second_image_failed", "provider": "automatic1111"},
             ]
             patches = self._runtime_patches()
             with patches[0], patches[1], patches[2], patches[3], \
@@ -96,7 +96,7 @@ class IllustrationRuntimeFailClosedTests(unittest.TestCase):
             image_path.write_bytes(b"test-image")
             with patches[0], patches[1], patches[2], patches[3], \
                  patch.object(runtime, "generate_illustration", return_value={
-                     "ok": True, "file_path": str(image_path), "provider": "stable_diffusion"
+                     "ok": True, "file_path": str(image_path), "provider": "automatic1111"
                  }), patch.object(runtime, "attach_generated_frame_images") as attach, \
                  patch.object(runtime, "write_json") as write_jobs, \
                  patch.object(runtime, "update_json_item", side_effect=lambda _path, _id, updater: updater(self.project)):
@@ -156,10 +156,10 @@ class InstallerNoPlaceholderFallbackTests(unittest.TestCase):
             "comfyui_root": "/tmp/comfy", "automatic1111_root": "/tmp/a1111"
         }, "linux")
         self.assertNotIn("fallback_provider", status)
-        self.assertEqual(status["default_provider"], "stable_diffusion")
+        self.assertEqual(status["default_provider"], "automatic1111")
 
     def test_placeholder_cannot_be_selected_as_installer_default(self) -> None:
-        with patch.object(installer, "read_json", return_value={"default_provider": "stable_diffusion"}), \
+        with patch.object(installer, "read_json", return_value={"default_provider": "automatic1111"}), \
              patch.object(installer, "write_json") as write_status:
             with self.assertRaisesRegex(ValueError, "Provider inválido"):
                 installer.set_local_ai_default_provider("local_basic")
