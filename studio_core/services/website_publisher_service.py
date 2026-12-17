@@ -312,7 +312,9 @@ def _collect_transfer_assets(project_id: str, package: Dict[str, Any]) -> List[D
             raise ValueError("website_cover_mime_unsupported")
         if kind == "epub":
             mime = "application/epub+zip"
-        if kind == "audiobook" and mime != "audio/mpeg":
+        if kind == "audiobook" and mime in {"audio/x-wav", "audio/wave"}:
+            mime = "audio/wav"
+        if kind == "audiobook" and mime not in {"audio/mpeg", "audio/wav"}:
             raise ValueError("website_audiobook_mime_unsupported")
         if kind == "video" and mime != "video/mp4":
             raise ValueError("website_video_mime_unsupported")
