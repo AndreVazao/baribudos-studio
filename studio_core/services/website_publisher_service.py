@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import time
 import mimetypes
@@ -288,7 +289,7 @@ def _write_website_operational_state(
 
 
 
-def _collect_transfer_assets(project_id: str, package: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _collect_transfer_assets(project_id: str, package: Dict[str, Any], variant_id: str) -> List[Dict[str, Any]]:
     checks = _safe_dict(package.get("checks"))
     presence = _safe_dict(checks.get("output_presence"))
     validation = _safe_dict(presence.get("artifact_validation"))
@@ -322,7 +323,7 @@ def _collect_transfer_assets(project_id: str, package: Dict[str, Any]) -> List[D
             raise ValueError("website_asset_exceeds_receiver_limit")
         if not mime:
             raise ValueError(f"website_asset_mime_unknown:{role}:{language}")
-        asset_id = hashlib.sha256(f"{project_id}|{role}|{language}|{digest}".encode("utf-8")).hexdigest()
+        asset_id = hashlib.sha256(f"{project_id}|{variant_id}|{role}|{language}|{digest}".encode("utf-8")).hexdigest()
         transfer.append({
             "manifest": {
                 "asset_id": asset_id, "role": role, "sha256": digest,
@@ -359,8 +360,17 @@ def _collect_transfer_assets(project_id: str, package: Dict[str, Any]) -> List[D
 
 def _upload_transfer_assets(target_url: str, api_key: str, transfer: List[Dict[str, Any]]) -> None:
     parsed = urlsplit(target_url)
-    if parsed.scheme not in {"https", "http"} or not parsed.netloc:
+    host = (parsed.hostname or "").rstrip(".").lower()
+    loopback = host == "localhost" or host.endswith(".localhost")
+    if host and not loopback:
+        try:
+            loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            loopback = False
+    if not parsed.netloc or parsed.username or parsed.password or not host:
         raise ValueError("website_publish_url_invalid")
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback):
+        raise ValueError("website_publish_https_required")
     for item in transfer:
         manifest = _safe_dict(item.get("manifest"))
         path = Path(_normalize_text(item.get("source_path")))
@@ -395,16 +405,16 @@ def _build_publish_envelope(project: Dict[str, Any], package: Dict[str, Any]) ->
     if not frozen_at:
         raise ValueError("publication_package_missing_freeze_timestamp")
 
-    transfer = _collect_transfer_assets(_normalize_text(project.get("id")), package)
     website_payload = build_website_payload_from_package(package)
+    base_variant_id = _normalize_text(website_payload.get("project_id"))
+    language = _normalize_text(website_payload.get("language")) or "pt-PT"
+    final_variant_id = _normalize_text(website_payload.get("variant_id")) or f"{base_variant_id}:website:{language}:default"
+    transfer = _collect_transfer_assets(_normalize_text(project.get("id")), package, final_variant_id)
     cover = next(item["manifest"] for item in transfer if item["manifest"]["role"] == "PUBLIC_COVER")
     website_payload["assets"]["cover"] = f"/api/public/assets/{cover['asset_id']}"
     website_payload["assets"]["downloadable_files"] = []
     website_payload["assets"]["private_downloads"] = [item["manifest"] for item in transfer]
 
-    base_variant_id = _normalize_text(website_payload.get("project_id"))
-    language = _normalize_text(website_payload.get("language")) or "pt-PT"
-    final_variant_id = _normalize_text(website_payload.get("variant_id")) or f"{base_variant_id}:website:{language}:default"
     envelope = {
         "schema_version": DEFAULT_SCHEMA_VERSION,
         "publication_id": f"{base_variant_id}:website",
