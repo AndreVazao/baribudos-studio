@@ -10,7 +10,7 @@ from xml.etree import ElementTree as ET
 
 from PIL import Image
 
-from studio_core.services import book_media_service, ebook_service, illustration_asset_service
+from studio_core.services import book_media_service, ebook_service, illustration_asset_service, illustration_pipeline_service
 
 
 class ApprovedBookMediaPipelineTests(unittest.TestCase):
@@ -172,6 +172,33 @@ class ApprovedBookMediaPipelineTests(unittest.TestCase):
         self.assertEqual(saved["status"], "uploaded_needs_review")
         self.assertEqual(saved["approval_state"], "pending")
         self.assertFalse(saved["approved"])
+
+
+    def test_explicit_frame_approval_records_verified_image_hash(self) -> None:
+        frame_path = self.root / "approval-frame.png"
+        Image.new("RGB", (64, 64), "white").save(frame_path)
+        frame = {"id": "approval-frame", "page_number": 1, "frame_type": "book_page", "image_path": str(frame_path)}
+        project = {"id": "approval-project", "illustration_pipeline": {"frames": [frame]}}
+        with patch.object(illustration_pipeline_service, "_get_project", return_value=project), \
+             patch.object(illustration_pipeline_service, "update_json_item", side_effect=lambda _path, _id, updater: updater(project)):
+            result = illustration_pipeline_service.update_illustration_frame_status(
+                "approval-project", "approval-frame", approved=True
+            )
+        saved = result["illustration_pipeline"]["frames"][0]
+        self.assertEqual(saved["status"], "approved")
+        self.assertTrue(saved["approved"])
+        self.assertEqual(saved["approved_image_sha256"], self._sha(frame_path))
+
+    def test_corrupt_image_cannot_be_editorially_approved(self) -> None:
+        frame_path = self.root / "corrupt-frame.png"
+        frame_path.write_bytes(b"corrupt")
+        frame = {"id": "corrupt-frame", "page_number": 1, "frame_type": "book_page", "image_path": str(frame_path)}
+        project = {"id": "corrupt-project", "illustration_pipeline": {"frames": [frame]}}
+        with patch.object(illustration_pipeline_service, "_get_project", return_value=project):
+            with self.assertRaisesRegex(ValueError, "image_decode_failed"):
+                illustration_pipeline_service.update_illustration_frame_status(
+                    "corrupt-project", "corrupt-frame", approved=True
+                )
 
 if __name__ == "__main__":
     unittest.main()
