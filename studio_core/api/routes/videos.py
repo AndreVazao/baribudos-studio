@@ -26,7 +26,7 @@ from studio_core.services.series_audio_ledger_service import (
     revoke_voice_consent,
     revoke_series_audio_artifact,
 )
-from studio_core.services.miniseries_package_service import render_miniseries_package
+from studio_core.services.miniseries_package_service import MiniseriesPackageError, render_miniseries_package
 from studio_core.services.project_write_lock_service import project_write_lock_path_dependency
 
 router = APIRouter(prefix="/videos", tags=["videos"])
@@ -315,7 +315,7 @@ def export_video(
         return {"ok": True, "result": result}
     except HTTPException:
         raise
-    except (SeriesAudioLedgerError, MiniseriesAdaptationError) as exc:
+    except (SeriesAudioLedgerError, MiniseriesAdaptationError, MiniseriesPackageError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
