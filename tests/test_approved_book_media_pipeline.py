@@ -10,7 +10,7 @@ from xml.etree import ElementTree as ET
 
 from PIL import Image
 
-from studio_core.services import book_media_service, ebook_service, illustration_asset_service, illustration_pipeline_service
+from studio_core.services import book_media_service, ebook_service, illustration_asset_service, illustration_pipeline_service, illustration_generation_service
 
 
 class ApprovedBookMediaPipelineTests(unittest.TestCase):
@@ -218,6 +218,30 @@ class ApprovedBookMediaPipelineTests(unittest.TestCase):
         result = book_media_service.approved_cover(project)
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"], "cover_asset_reference_mismatch")
+
+
+    def test_generated_import_approval_is_bound_to_editor_identity(self) -> None:
+        project = {"id": "generated-project"}
+        with patch.object(illustration_generation_service, "attach_uploaded_frame_image", return_value={"ok": True}), \
+             patch.object(illustration_pipeline_service, "update_illustration_frame_status") as approve_frame, \
+             patch.object(illustration_generation_service, "_get_project", return_value=project), \
+             patch.object(illustration_generation_service, "read_json", return_value=[{"project_id": "generated-project", "frame_id": "frame-1"}]), \
+             patch("studio_core.core.storage.write_json"), \
+             patch.object(illustration_generation_service, "update_json_item", side_effect=lambda _path, _id, updater: updater(project)):
+            result = illustration_generation_service.import_generated_frame_image(
+                project_id="generated-project",
+                frame_id="frame-1",
+                source_path=str(self.page_images[0]),
+                original_filename="generated.png",
+                approve=True,
+                approved_by="editor-test",
+                approved_role="editor",
+            )
+        approve_frame.assert_called_once_with(
+            "generated-project", "frame-1", approved=True,
+            approved_by="editor-test", approved_role="editor",
+        )
+        self.assertTrue(result["ok"])
 
 if __name__ == "__main__":
     unittest.main()
