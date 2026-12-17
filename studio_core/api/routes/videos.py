@@ -1,7 +1,12 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+import re
+from pathlib import Path
+from uuid import uuid4
 
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
+
+from studio_core.core.config import APP_CONFIG, resolve_storage_path
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.auth_principal import AuthenticatedPrincipal, require_roles
@@ -13,12 +18,22 @@ from studio_core.services.miniseries_adaptation_service import (
     is_template_source,
 )
 from studio_core.services.project_authorization import require_project_access
-from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
+from studio_core.services.series_audio_ledger_service import (
+    SeriesAudioLedgerError,
+    approve_series_audio_artifact,
+    create_series_audio_artifact,
+    read_ledger_events,
+    resolve_approved_scene_audio,
+    revoke_series_audio_artifact,
+)
+from studio_core.services.video_service import build_series_episode
 from studio_core.services.project_write_lock_service import project_write_lock_path_dependency
 
 router = APIRouter(prefix="/videos", tags=["videos"])
 
 PROJECTS_FILE = "data/projects.json"
+_ALLOWED_AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a", ".aac", ".ogg", ".flac"}
+_MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 
 
 def _get_project(project_id: str) -> dict | None:
@@ -29,6 +44,172 @@ def _get_project(project_id: str) -> dict | None:
     return None
 
 
+def _current_adaptation(project: dict, language: str) -> tuple[dict, dict]:
+    story = (project.get("language_variants", {}) or {}).get(language) or project.get("story", {}) or {}
+    if not story:
+        raise HTTPException(status_code=404, detail="História não encontrada.")
+    if is_template_source(project, story):
+        raise HTTPException(status_code=409, detail="Minissérie bloqueada: origem de template.")
+    if not is_project_story_approved(project, story, language):
+        raise HTTPException(status_code=409, detail="Aprovação editorial explícita necessária.")
+    enriched_story, media_readiness = approved_page_illustrations(project, story, language)
+    if not media_readiness.get("ok"):
+        raise HTTPException(
+            status_code=409,
+            detail={"message": "Ilustrações aprovadas obrigatórias.", "illustrations": media_readiness},
+        )
+    script = build_miniseries_script(
+        project,
+        story,
+        language=language,
+        enriched_story=enriched_story,
+    )
+    return story, script
+
+
+def _require_project(project_id: str, principal: AuthenticatedPrincipal) -> dict:
+    project = _get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    require_project_access(project, principal)
+    return project
+
+
+def _find_scene(script: dict, scene_id: str) -> dict:
+    scene = next((item for item in script.get("scenes", []) if item.get("scene_id") == scene_id), None)
+    if scene is None:
+        raise HTTPException(status_code=409, detail="scene_not_in_current_approved_script")
+    return scene
+
+
+@router.post("/series-audio/{project_id}/{language}/{scene_id}/upload",
+             dependencies=[Depends(project_write_lock_path_dependency)])
+async def upload_scene_audio(
+    project_id: str,
+    language: str,
+    scene_id: str,
+    file: UploadFile,
+    principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor")),
+) -> dict:
+    project = _require_project(project_id, principal)
+    try:
+        _story, script = _current_adaptation(project, language)
+        scene = _find_scene(script, scene_id)
+        suffix = Path(file.filename or "").suffix.lower()
+        if suffix not in _ALLOWED_AUDIO_SUFFIXES:
+            raise HTTPException(status_code=415, detail="audio_file_extension_not_supported")
+        safe_parts = (project_id, language, scene_id)
+        if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value or "") for value in safe_parts):
+            raise HTTPException(status_code=400, detail="audio_storage_identity_invalid")
+        raw = await file.read(_MAX_UPLOAD_BYTES + 1)
+        if not raw:
+            raise HTTPException(status_code=400, detail="audio_upload_empty")
+        if len(raw) > _MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="audio_upload_too_large")
+        relative_path = Path(
+            "uploads", "series-audio", project_id, language, scene_id,
+            f"{uuid4().hex}{suffix}",
+        ).as_posix()
+        destination = resolve_storage_path(*relative_path.split("/"))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("xb") as handle:
+            handle.write(raw)
+            handle.flush()
+        artifact = create_series_audio_artifact(
+            project_id=project_id,
+            story_revision=script["story_revision"],
+            language=language,
+            script_sha256=script["script_sha256"],
+            scene=scene,
+            relative_path=relative_path,
+            server_actor=principal.user_id,
+            actor_role=principal.role,
+        )
+        return {
+            "ok": True,
+            "artifact": {
+                "artifact_id": artifact["artifact_id"],
+                "scene_id": artifact["scene_id"],
+                "script_sha256": artifact["script_sha256"],
+                "audio_sha256": artifact["audio_sha256"],
+                "duration_seconds": artifact["audio_duration_seconds"],
+                "codec": artifact["audio_codec"],
+                "status": "pending_editorial_approval",
+            },
+        }
+    except HTTPException:
+        raise
+    except (OSError, SeriesAudioLedgerError, MiniseriesAdaptationError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    finally:
+        await file.close()
+
+
+@router.post("/series-audio/{project_id}/{language}/{scene_id}/approve",
+             dependencies=[Depends(project_write_lock_path_dependency)])
+def approve_scene_audio(
+    project_id: str,
+    language: str,
+    scene_id: str,
+    payload: dict,
+    principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor")),
+) -> dict:
+    project = _require_project(project_id, principal)
+    try:
+        _story, script = _current_adaptation(project, language)
+        scene = _find_scene(script, scene_id)
+        artifact_id = str((payload or {}).get("artifact_id") or "").strip()
+        if not artifact_id:
+            raise HTTPException(status_code=400, detail="artifact_id_required")
+        event = approve_series_audio_artifact(
+            artifact_id=artifact_id,
+            project_id=project_id,
+            story_revision=script["story_revision"],
+            language=language,
+            script_sha256=script["script_sha256"],
+            scene=scene,
+            reviewer_id=principal.user_id,
+            reviewer_role=principal.role,
+        )
+        return {"ok": True, "approval": event}
+    except HTTPException:
+        raise
+    except SeriesAudioLedgerError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/series-audio/{project_id}/{language}/{scene_id}/revoke",
+             dependencies=[Depends(project_write_lock_path_dependency)])
+def revoke_scene_audio(
+    project_id: str,
+    language: str,
+    scene_id: str,
+    payload: dict,
+    principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin")),
+) -> dict:
+    project = _require_project(project_id, principal)
+    try:
+        _story, script = _current_adaptation(project, language)
+        _find_scene(script, scene_id)
+        artifact_id = str((payload or {}).get("artifact_id") or "").strip()
+        reason = str((payload or {}).get("reason") or "").strip()
+        if not artifact_id or not reason:
+            raise HTTPException(status_code=400, detail="artifact_id_and_revocation_reason_required")
+        event = revoke_series_audio_artifact(
+            artifact_id=artifact_id,
+            project_id=project_id,
+            story_revision=script["story_revision"],
+            language=language,
+            server_actor=principal.user_id,
+            reason=reason,
+        )
+        return {"ok": True, "revocation": event}
+    except HTTPException:
+        raise
+    except SeriesAudioLedgerError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.post("/export/{project_id}", dependencies=[Depends(project_write_lock_path_dependency)])
 def export_video(
     project_id: str,
@@ -36,36 +217,11 @@ def export_video(
     principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor", "creator")),
 ) -> dict:
     payload = payload or {}
-    project = _get_project(project_id)
-    if not project:
-        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
-    require_project_access(project, principal)
-
+    project = _require_project(project_id, principal)
     try:
         language = str(payload.get("language", project.get("language", "pt-PT"))).strip()
-        story = (project.get("language_variants", {}) or {}).get(language) or project.get("story", {}) or {}
-        if not story:
-            raise HTTPException(status_code=400, detail="Story não encontrada.")
-        if is_template_source(project, story):
-            raise HTTPException(status_code=409, detail="Minissérie bloqueada: origem de template não é uma história editorial aprovada.")
-        if not is_project_story_approved(project, story, language):
-            raise HTTPException(status_code=409, detail="Aprovação editorial explícita necessária antes de gerar a minissérie.")
-
-        enriched_story, media_readiness = approved_page_illustrations(project, story, language)
-        if not media_readiness.get("ok"):
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "message": "Animatic bloqueado: cada página necessita da sua ilustração aprovada e validada.",
-                    "illustrations": media_readiness,
-                },
-            )
-        adaptation_script = build_miniseries_script(
-            project,
-            story,
-            language=language,
-            enriched_story=enriched_story,
-        )
+        story, adaptation_script = _current_adaptation(project, language)
+        audio_state = resolve_approved_scene_audio(project_id, language, adaptation_script)
         sequence_frames = [
             {
                 "index": scene["scene_number"],
@@ -76,27 +232,19 @@ def export_video(
             }
             for scene in adaptation_script["scenes"]
         ]
-
         outputs = project.get("outputs", {}) or {}
-        series_audio_path = resolve_approved_series_audio(project, language) or ""
         cover_output = (outputs.get("covers", {}) or {})
         result = build_series_episode(
-            {
-                **story,
-                "language": language,
-            },
+            {**story, "language": language},
             {
                 "project_id": project_id,
                 "project_title": project.get("title", "Projeto"),
                 "language": language,
                 "cover_path": cover_output.get("file_path") or project.get("cover_image", ""),
-                "series_audio_path": series_audio_path,
+                "scene_audio_tracks": audio_state["tracks"],
                 "sequence_frames": sequence_frames,
             },
         )
-
-        # The renderer may only receive audio returned by the server-side approval
-        # resolver. Until a scene-bound approved track exists, output remains silent.
         result["adaptation_script"] = adaptation_script
         result["scenes"] = [
             {
@@ -105,16 +253,19 @@ def export_video(
                 "source_page_number": scene["source_page_number"],
                 "narration_text": scene["narration_text"],
                 "illustration_frame_id": scene["illustration"]["frame_id"],
-                "audio_status": "not_approved",
+                "audio_status": "approved" if scene["scene_id"] in audio_state["tracks"] else "not_approved",
+                "audio_artifact_id": audio_state["tracks"].get(scene["scene_id"], {}).get("artifact_id"),
             }
             for scene in adaptation_script["scenes"]
         ]
-        result["narration_status"] = "silent_animatic"
-        result["audio_included"] = False
+        result["audio_approval"] = audio_state
+        result["audio_included"] = bool(audio_state["tracks"])
+        result["narration_status"] = audio_state["narration_status"]
         result["status"] = "animatic_only"
         result["artifact_kind"] = "animatic"
         result["production_status"] = "animatic_only"
         result["finalizable"] = False
+        result["blocked_reason"] = "real_character_animation_pipeline_not_implemented"
 
         update_json_item(
             PROJECTS_FILE,
@@ -131,11 +282,10 @@ def export_video(
                 "updated_at": now_iso(),
             },
         )
-
         return {"ok": True, "result": result}
     except HTTPException:
         raise
-    except MiniseriesAdaptationError as exc:
-        raise HTTPException(status_code=409, detail=f"Adaptação bloqueada: {exc}") from exc
+    except (SeriesAudioLedgerError, MiniseriesAdaptationError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
