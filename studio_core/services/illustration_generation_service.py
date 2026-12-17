@@ -203,6 +203,8 @@ def import_generated_frame_image(
     source_path: str,
     original_filename: str,
     approve: bool = True,
+    approved_by: str = "",
+    approved_role: str = "",
 ) -> Dict[str, Any]:
     result = attach_uploaded_frame_image(
         project_id=project_id,
@@ -210,6 +212,13 @@ def import_generated_frame_image(
         source_path=source_path,
         original_filename=original_filename,
     )
+
+    if approve:
+        from studio_core.services.illustration_pipeline_service import update_illustration_frame_status
+        update_illustration_frame_status(
+            project_id, frame_id, approved=True,
+            approved_by=approved_by, approved_role=approved_role,
+        )
 
     project = _get_project(project_id)
     if not project:
@@ -261,6 +270,8 @@ def import_generated_frame_image_from_temp_upload(
     temp_path: str,
     original_filename: str,
     approve: bool = True,
+    approved_by: str = "",
+    approved_role: str = "",
 ) -> Dict[str, Any]:
     src = Path(str(temp_path or "")).expanduser().resolve()
     if not src.exists() or not src.is_file():
