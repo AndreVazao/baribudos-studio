@@ -14,6 +14,7 @@ from PIL import Image
 from studio_core.services import series_audio_ledger_service as ledger
 from studio_core.services import video_service
 from studio_core.services.miniseries_adaptation_service import build_miniseries_script
+from studio_core.services import miniseries_package_service as package_service
 
 
 def write_test_wav(path: Path, duration: float = 0.6, frequency: int = 440) -> None:
@@ -285,6 +286,89 @@ class SeriesSceneAudioApprovalTests(unittest.TestCase):
         path.write_text(path.read_text(encoding="utf-8").replace("project-1", "project-2"), encoding="utf-8")
         with self.assertRaisesRegex(ledger.SeriesAudioLedgerError, "integrity_mismatch"):
             ledger.read_ledger_events()
+
+
+class MiniseriesPackageNarrationStateTests(unittest.TestCase):
+    def setUp(self):
+        self.script = {
+            "script_sha256": "b" * 64,
+            "story_revision": "story-rev-1",
+            "scenes": [{
+                "scene_id": "scene-1",
+                "scene_number": 1,
+                "source_page_number": 1,
+                "narration_text": "Texto literal.",
+                "illustration": {
+                    "frame_id": "frame-1",
+                    "sha256": "c" * 64,
+                    "image_path": "/private/frame.png",
+                },
+            }],
+        }
+        self.project = {"id": "project-1", "title": "Teste"}
+        self.story = {"title": "Teste", "language": "pt-PT"}
+
+    def test_all_scene_audio_declares_narration_included_but_never_final_episode(self):
+        track = {
+            "artifact_id": "artifact-1",
+            "path": "/private/scene.wav",
+            "sha256": "d" * 64,
+            "duration_seconds": 1.0,
+        }
+        audio_state = {
+            "tracks": {"scene-1": track},
+            "blockers": [],
+            "approved_scene_count": 1,
+            "scene_count": 1,
+            "all_scenes_approved": True,
+            "narration_status": "approved_all_scenes",
+        }
+        rendered = {
+            "file_path": "/private/animatic.mp4",
+            "audio_included": True,
+            "audio_assets_included": True,
+            "artifact_kind": "animatic",
+            "finalizable": False,
+        }
+        with patch.object(package_service, "resolve_approved_scene_audio", return_value=audio_state), patch.object(
+            package_service, "build_series_episode", return_value=rendered
+        ):
+            result = package_service.render_miniseries_package(
+                self.project, self.story, "pt-PT", self.script
+            )
+        self.assertTrue(result["narration_included"])
+        self.assertTrue(result["audio_included"])
+        self.assertEqual(result["narration_status"], "approved_all_scenes")
+        self.assertEqual(result["artifact_kind"], "animatic")
+        self.assertFalse(result["finalizable"])
+
+    def test_partial_scene_audio_is_asset_only_and_not_declared_as_complete_narration(self):
+        audio_state = {
+            "tracks": {"scene-1": {"artifact_id": "artifact-1"}},
+            "blockers": [{"scene_id": "scene-2", "reason": "scene_audio_missing"}],
+            "approved_scene_count": 1,
+            "scene_count": 2,
+            "all_scenes_approved": False,
+            "narration_status": "partial",
+        }
+        rendered = {
+            "file_path": "/private/animatic.mp4",
+            "audio_included": False,
+            "audio_assets_included": True,
+            "artifact_kind": "animatic",
+            "finalizable": False,
+        }
+        with patch.object(package_service, "resolve_approved_scene_audio", return_value=audio_state), patch.object(
+            package_service, "build_series_episode", return_value=rendered
+        ):
+            result = package_service.render_miniseries_package(
+                self.project, self.story, "pt-PT", self.script
+            )
+        self.assertFalse(result["narration_included"])
+        self.assertFalse(result["audio_included"])
+        self.assertTrue(result["narration_assets_included"])
+        self.assertEqual(result["narration_status"], "partial")
+        self.assertFalse(result["finalizable"])
 
 
 class SeriesSceneAudioRendererTests(unittest.TestCase):
