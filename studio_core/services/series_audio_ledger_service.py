@@ -87,7 +87,7 @@ def _validate_event(event: Dict[str, Any]) -> Dict[str, Any]:
             if not str(event.get(key, "")).strip():
                 raise SeriesAudioLedgerError(f"ledger_{key}_required")
     if event_type == "series_audio_artifact_created":
-        for key in ("illustration_frame_id", "illustration_sha256", "audio_relative_path", "audio_format"):
+        for key in ("illustration_frame_id", "illustration_sha256", "audio_relative_path", "audio_format", "voice_identity_id", "consent_record_id"):
             if not str(event.get(key, "")).strip():
                 raise SeriesAudioLedgerError(f"ledger_{key}_required")
         duration = event.get("audio_duration_seconds")
@@ -96,7 +96,7 @@ def _validate_event(event: Dict[str, Any]) -> Dict[str, Any]:
     if event_type == "series_audio_approved":
         if event.get("decision") != "approved":
             raise SeriesAudioLedgerError("audio_approval_decision_invalid")
-        for key in ("illustration_frame_id", "illustration_sha256"):
+        for key in ("illustration_frame_id", "illustration_sha256", "voice_identity_id", "consent_record_id"):
             if not str(event.get(key, "")).strip():
                 raise SeriesAudioLedgerError(f"ledger_{key}_required")
         if not str(event.get("reviewer_id", "")).strip():
