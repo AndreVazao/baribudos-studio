@@ -69,9 +69,9 @@ class WebsiteAssetTransferTests(unittest.TestCase):
             req = captured[0]
             self.assertEqual(req.full_url, f"https://website.example/api/studio/assets/{'a' * 64}")
             self.assertEqual(req.data, content)
-            self.assertEqual(req.get_header("X-asset-sha256"), digest)
-            self.assertEqual(req.get_header("X-asset-size"), str(len(content)))
-            self.assertEqual(req.get_header("X-studio-api-key"), "secret")
+            self.assertEqual(req.get_header("x-asset-sha256"), digest)
+            self.assertEqual(req.get_header("x-asset-size"), str(len(content)))
+            self.assertEqual(req.get_header("x-studio-api-key"), "secret")
 
     def test_changed_source_is_rejected_before_upload(self):
         with tempfile.TemporaryDirectory() as directory:
