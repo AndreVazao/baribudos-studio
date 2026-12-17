@@ -180,9 +180,15 @@ def _read_ledger_unlocked(path: Path) -> List[Dict[str, Any]]:
     return events
 
 
+def _ledger_lock_path(path: Path) -> Path:
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    _reject_symlink_components(lock_path, _storage_root())
+    return lock_path
+
+
 def read_ledger_events() -> List[Dict[str, Any]]:
     path = _ledger_path()
-    with _LOCK, _interprocess_lock(path.with_suffix(path.suffix + ".lock")):
+    with _LOCK, _interprocess_lock(_ledger_lock_path(path)):
         return _read_ledger_unlocked(path)
 
 
@@ -190,7 +196,7 @@ def append_ledger_event(event: Dict[str, Any]) -> Dict[str, Any]:
     """Append a server-created, hash-chained event under an interprocess lock."""
     validated = _validate_event(event)
     path = _ledger_path()
-    with _LOCK, _interprocess_lock(path.with_suffix(path.suffix + ".lock")):
+    with _LOCK, _interprocess_lock(_ledger_lock_path(path)):
         existing = _read_ledger_unlocked(path)
         if any(str(item.get("event_id")) == str(validated["event_id"]) for item in existing):
             raise SeriesAudioLedgerError("ledger_event_id_duplicate")
