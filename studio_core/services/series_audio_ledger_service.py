@@ -226,8 +226,13 @@ def validate_audio_artifact(relative_path: str, expected_sha256: str | None = No
         lexical_candidate = root / str(relative_path or "")
         _reject_symlink_components(lexical_candidate, root)
         candidate = resolve_storage_path(str(relative_path or ""))
-    except (OSError, ValueError) as exc:
-        raise SeriesAudioLedgerError(str(exc) or "series_audio_path_invalid") from exc
+    except ValueError as exc:
+        reason = str(exc)
+        if "outside_root" in reason:
+            reason = "series_audio_path_outside_storage_root"
+        raise SeriesAudioLedgerError(reason or "series_audio_path_invalid") from exc
+    except OSError as exc:
+        raise SeriesAudioLedgerError("series_audio_path_invalid") from exc
     if not candidate.is_relative_to(root):
         raise SeriesAudioLedgerError("series_audio_path_outside_storage_root")
     if not candidate.is_file():
