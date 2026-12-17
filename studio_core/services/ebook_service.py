@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from studio_core.core.config import resolve_storage_path
 from studio_core.services.ip_runtime_service import load_ip_runtime
+from studio_core.services.book_media_service import validate_private_image
 
 
 def _safe_name(value: str) -> str:
@@ -329,6 +330,7 @@ def build_epub(
     author: str,
     cover_path: str | None = None,
     saga_id: str = "baribudos",
+    require_approved_media: bool = False,
 ) -> Dict[str, Any]:
     runtime = load_ip_runtime(saga_id)
     metadata = runtime.get("metadata", {}) or {}
@@ -365,11 +367,16 @@ def build_epub(
     cover_file_name = None
     cover_media_type = None
 
-    if cover_path and Path(cover_path).exists():
-        ext = _cover_ext(cover_path)
+    if cover_path:
+        cover_validation = validate_private_image(cover_path)
+        if not cover_validation.get("ok"):
+            raise ValueError(f"Capa inválida: {cover_validation.get('error')}.")
+        ext = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}[cover_validation["format"]]
         cover_file_name = f"cover{ext}"
         cover_media_type = _cover_media_type(ext)
-        shutil.copy2(cover_path, images_dir / cover_file_name)
+        shutil.copy2(cover_validation["path"], images_dir / cover_file_name)
+    elif require_approved_media:
+        raise ValueError("Capa aprovada em falta: EPUB bloqueado.")
 
     _write_text(
         oebps / "cover.xhtml",
@@ -391,15 +398,20 @@ def build_epub(
     for index, page in enumerate(pages, start=1):
         image_file_name = ""
         illustration_path = str(page.get("illustration_path", "")).strip()
-        if illustration_path and Path(illustration_path).exists():
-            ext = _cover_ext(illustration_path)
+        if illustration_path:
+            image_validation = validate_private_image(illustration_path)
+            if not image_validation.get("ok"):
+                raise ValueError(f"Ilustração inválida na página {page.get('pageNumber', index)}: {image_validation.get('error')}.")
+            ext = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}[image_validation["format"]]
             image_file_name = f"page_{index:03d}{ext}"
-            shutil.copy2(illustration_path, images_dir / image_file_name)
+            shutil.copy2(image_validation["path"], images_dir / image_file_name)
             page_image_items.append({
                 "id": f"pageimg{index}",
                 "file_name": image_file_name,
                 "media_type": _cover_media_type(ext),
             })
+        elif require_approved_media:
+            raise ValueError(f"Ilustração aprovada em falta na página {page.get('pageNumber', index)}: EPUB bloqueado.")
 
         page_file = f"text/page_{index:03d}.xhtml"
         page_files.append(page_file)
