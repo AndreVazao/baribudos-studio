@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 import hashlib
+import io
 import json
 import math
+import posixpath
 import shutil
 import subprocess
 import zipfile
@@ -339,14 +341,16 @@ def _validate_epub_book_media(file_path: Any, expected_page_count: int) -> Dict[
         return validation
     try:
         with zipfile.ZipFile(validation["path"], "r") as archive:
+            names = set(archive.namelist())
             container = ET.fromstring(archive.read("META-INF/container.xml"))
             rootfiles = [node.attrib.get("full-path", "") for node in container.iter() if node.tag.rsplit("}", 1)[-1] == "rootfile"]
-            opf_path = next((name for name in rootfiles if name in archive.namelist()), "")
+            opf_path = next((name for name in rootfiles if name in names), "")
             if not opf_path:
                 raise ValueError("epub_package_document_missing")
             package = ET.fromstring(archive.read(opf_path))
             base = str(Path(opf_path).parent).replace("\\", "/")
             manifest = [node for node in package.iter() if node.tag.rsplit("}", 1)[-1] == "item"]
+            by_id = {str(node.attrib.get("id", "")): node for node in manifest}
             cover_items = [node for node in manifest if "cover-image" in str(node.attrib.get("properties", "")).split()]
             image_items = [node for node in manifest if str(node.attrib.get("media-type", "")).startswith("image/")]
             page_items = [node for node in image_items if str(node.attrib.get("id", "")).startswith("pageimg")]
@@ -356,11 +360,46 @@ def _validate_epub_book_media(file_path: Any, expected_page_count: int) -> Dict[
                 raise ValueError("epub_page_illustrations_count_mismatch")
             for item in image_items:
                 href = str(item.attrib.get("href", "")).strip()
-                image_path = str((Path(base) / href).as_posix()).lstrip("./")
-                if image_path not in archive.namelist():
+                href_path = Path(href)
+                if not href or href_path.is_absolute() or ".." in href_path.parts:
+                    raise ValueError("epub_manifest_image_path_invalid")
+                image_path = posixpath.normpath(posixpath.join(base, href))
+                if image_path not in names:
                     raise ValueError("epub_manifest_image_missing")
-                with Image.open(__import__("io").BytesIO(archive.read(image_path))) as image:
+                with Image.open(io.BytesIO(archive.read(image_path))) as image:
                     image.verify()
+
+            cover_page = by_id.get("coverpage")
+            cover_image = cover_items[0]
+            if not cover_page:
+                raise ValueError("epub_cover_page_missing")
+            cover_xhtml_path = posixpath.normpath(posixpath.join(base, str(cover_page.attrib.get("href", ""))))
+            cover_xhtml = ET.fromstring(archive.read(cover_xhtml_path))
+            cover_images = [node for node in cover_xhtml.iter() if node.tag.rsplit("}", 1)[-1] == "img"]
+            if len(cover_images) != 1:
+                raise ValueError("epub_cover_page_image_missing")
+            cover_src = str(cover_images[0].attrib.get("src", "")).strip()
+            resolved_cover_src = posixpath.normpath(posixpath.join(base, cover_src))
+            expected_cover_src = posixpath.normpath(posixpath.join(base, str(cover_image.attrib.get("href", ""))))
+            if resolved_cover_src != expected_cover_src:
+                raise ValueError("epub_cover_page_image_reference_mismatch")
+
+            for index in range(1, expected_page_count + 1):
+                page_item = by_id.get(f"page{index}")
+                image_item = by_id.get(f"pageimg{index}")
+                if not page_item or not image_item:
+                    raise ValueError("epub_page_manifest_entry_missing")
+                page_href = str(page_item.attrib.get("href", "")).strip()
+                page_path = posixpath.normpath(posixpath.join(base, page_href))
+                page_xhtml = ET.fromstring(archive.read(page_path))
+                page_images = [node for node in page_xhtml.iter() if node.tag.rsplit("}", 1)[-1] == "img"]
+                if len(page_images) != 1:
+                    raise ValueError(f"epub_page_{index}_illustration_missing")
+                src = str(page_images[0].attrib.get("src", "")).strip()
+                actual_image_path = posixpath.normpath(posixpath.join(base, posixpath.dirname(page_href), src))
+                expected_image_path = posixpath.normpath(posixpath.join(base, str(image_item.attrib.get("href", ""))))
+                if actual_image_path != expected_image_path or actual_image_path not in names:
+                    raise ValueError(f"epub_page_{index}_illustration_reference_mismatch")
     except (KeyError, OSError, ValueError, zipfile.BadZipFile, ET.ParseError) as exc:
         return {**validation, "ok": False, "error": str(exc) or "epub_embedded_media_invalid"}
     return {**validation, "ok": True, "embedded_cover": True, "embedded_illustrations": expected_page_count}
