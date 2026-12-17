@@ -105,6 +105,15 @@ def _validate_event(event: Dict[str, Any]) -> Dict[str, Any]:
             raise SeriesAudioLedgerError("audio_reviewer_role_invalid")
     if event_type == "series_audio_revoked" and not str(event.get("reason", "")).strip():
         raise SeriesAudioLedgerError("audio_revocation_reason_required")
+    if event_type == "consent_granted":
+        for key in ("consent_record_id", "voice_identity_id", "consent_reference", "consent_scope"):
+            if not str(event.get(key, "")).strip():
+                raise SeriesAudioLedgerError(f"ledger_{key}_required")
+        if event.get("consent_scope") != "series_narration":
+            raise SeriesAudioLedgerError("voice_consent_scope_invalid")
+    if event_type == "consent_revoked":
+        if not str(event.get("consent_record_id", "")).strip() or not str(event.get("reason", "")).strip():
+            raise SeriesAudioLedgerError("voice_consent_revocation_invalid")
     return dict(event)
 
 
@@ -272,6 +281,72 @@ def validate_audio_artifact(relative_path: str, expected_sha256: str | None = No
         raise SeriesAudioLedgerError("audio_metadata_invalid") from exc
 
 
+def record_voice_consent(
+    *, project_id: str, story_revision: str, language: str,
+    voice_identity_id: str, consent_reference: str, server_actor: str,
+) -> Dict[str, Any]:
+    events = read_ledger_events()
+    event = {
+        "event_id": str(uuid.uuid4()),
+        "event_type": "consent_granted",
+        "project_id": project_id,
+        "story_revision": story_revision,
+        "language": language,
+        "server_actor": server_actor,
+        "consent_record_id": str(uuid.uuid4()),
+        "voice_identity_id": voice_identity_id,
+        "consent_reference": consent_reference,
+        "consent_scope": "series_narration",
+        "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+    }
+    append_ledger_event(event)
+    return event
+
+
+def revoke_voice_consent(
+    *, project_id: str, story_revision: str, language: str,
+    consent_record_id: str, server_actor: str, reason: str,
+) -> Dict[str, Any]:
+    events = read_ledger_events()
+    grant = next((item for item in events if item.get("event_type") == "consent_granted"
+                  and item.get("consent_record_id") == consent_record_id
+                  and item.get("project_id") == project_id
+                  and item.get("language") == language), None)
+    if grant is None:
+        raise SeriesAudioLedgerError("voice_consent_record_not_found")
+    event = {
+        "event_id": str(uuid.uuid4()),
+        "event_type": "consent_revoked",
+        "project_id": project_id,
+        "story_revision": story_revision,
+        "language": language,
+        "server_actor": server_actor,
+        "consent_record_id": consent_record_id,
+        "reason": reason,
+        "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+    }
+    append_ledger_event(event)
+    return event
+
+
+def _require_active_voice_consent(
+    events: List[Dict[str, Any]], project_id: str, language: str,
+    voice_identity_id: str, consent_record_id: str,
+) -> Dict[str, Any]:
+    grant = next((item for item in events if item.get("event_type") == "consent_granted"
+                  and item.get("consent_record_id") == consent_record_id
+                  and item.get("project_id") == project_id
+                  and item.get("language") == language
+                  and item.get("voice_identity_id") == voice_identity_id
+                  and item.get("consent_scope") == "series_narration"), None)
+    if grant is None:
+        raise SeriesAudioLedgerError("voice_consent_missing_or_mismatched")
+    if any(item.get("event_type") == "consent_revoked"
+           and item.get("consent_record_id") == consent_record_id for item in events):
+        raise SeriesAudioLedgerError("voice_consent_revoked")
+    return grant
+
+
 def create_series_audio_artifact(
     *,
     project_id: str,
@@ -280,9 +355,15 @@ def create_series_audio_artifact(
     script_sha256: str,
     scene: Dict[str, Any],
     relative_path: str,
+    voice_identity_id: str,
+    consent_record_id: str,
     server_actor: str,
     actor_role: str,
 ) -> Dict[str, Any]:
+    events = read_ledger_events()
+    consent = _require_active_voice_consent(
+        events, project_id, language, voice_identity_id, consent_record_id
+    )
     audio = validate_audio_artifact(relative_path)
     event = {
         "event_id": str(uuid.uuid4()),
@@ -292,6 +373,8 @@ def create_series_audio_artifact(
         "language": language,
         "server_actor": server_actor,
         "actor_role": actor_role,
+        "voice_identity_id": voice_identity_id,
+        "consent_record_id": consent_record_id,
         "artifact_id": str(uuid.uuid4()),
         "scene_id": str(scene["scene_id"]),
         "script_sha256": script_sha256,
@@ -350,6 +433,8 @@ def approve_series_audio_artifact(
         "illustration_frame_id": str(scene["illustration"]["frame_id"]),
         "illustration_sha256": str(scene["illustration"]["sha256"]),
         "audio_sha256": str(artifact["audio_sha256"]),
+        "voice_identity_id": str(artifact["voice_identity_id"]),
+        "consent_record_id": str(artifact["consent_record_id"]),
         "decision": "approved",
         "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
     }
