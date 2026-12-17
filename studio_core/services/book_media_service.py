@@ -70,7 +70,15 @@ def validate_private_image(file_path: Any) -> Dict[str, Any]:
 def approved_cover(project: Dict[str, Any]) -> Dict[str, Any]:
     outputs = _safe_dict(project.get("outputs"))
     cover = _safe_dict(outputs.get("covers"))
-    path = str(cover.get("file_path") or project.get("cover_image") or "").strip()
+    recorded_path = str(cover.get("file_path") or "").strip()
+    project_path = str(project.get("cover_image") or "").strip()
+    path = recorded_path or project_path
+    if recorded_path and project_path:
+        try:
+            if Path(recorded_path).expanduser().resolve(strict=False) != Path(project_path).expanduser().resolve(strict=False):
+                return {"ok": False, "path": path, "error": "cover_asset_reference_mismatch"}
+        except (OSError, ValueError):
+            return {"ok": False, "path": path, "error": "cover_asset_reference_mismatch"}
     approval = _safe_dict(cover.get("editorial_approval"))
     if approval.get("status") != "approved":
         return {"ok": False, "path": path, "error": "cover_not_editorially_approved"}
@@ -101,6 +109,7 @@ def approved_page_illustrations(project: Dict[str, Any], story: Dict[str, Any], 
         try:
             page_number = int(frame.get("page_number") or 0)
         except (TypeError, ValueError):
+            rejected.append({"page_number": 0, "frame_id": frame.get("id", ""), "reason": "illustration_page_number_invalid"})
             continue
         validation = validate_private_image(frame.get("image_path"))
         if not validation["ok"]:
@@ -122,6 +131,10 @@ def approved_page_illustrations(project: Dict[str, Any], story: Dict[str, Any], 
             page_number = int(page.get("pageNumber") or index)
         except (TypeError, ValueError):
             page_number = index
+        if page_number in seen_pages:
+            missing.append({"page_number": page_number, "reason": "duplicate_story_page_number"})
+            enriched.append({**page, "illustration_path": "", "has_illustration": False})
+            continue
         seen_pages.add(page_number)
         matches = by_page.get(page_number, [])
         if len(matches) != 1:
@@ -140,6 +153,8 @@ def approved_page_illustrations(project: Dict[str, Any], story: Dict[str, Any], 
         if page_number not in seen_pages:
             rejected.extend({"page_number": page_number, "frame_id": frame.get("id", ""), "reason": "illustration_page_not_in_story"} for frame in matches)
     language_ok = bool(requested_language and pipeline_language == requested_language)
+    if not pages:
+        missing.insert(0, {"page_number": 0, "reason": "story_pages_missing"})
     if not language_ok:
         missing.insert(0, {"page_number": 0, "reason": "illustration_pipeline_language_mismatch"})
     result_story = {**story, "pages": enriched}
