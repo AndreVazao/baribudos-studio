@@ -96,6 +96,9 @@ def _validate_event(event: Dict[str, Any]) -> Dict[str, Any]:
     if event_type == "series_audio_approved":
         if event.get("decision") != "approved":
             raise SeriesAudioLedgerError("audio_approval_decision_invalid")
+        for key in ("illustration_frame_id", "illustration_sha256"):
+            if not str(event.get(key, "")).strip():
+                raise SeriesAudioLedgerError(f"ledger_{key}_required")
         if not str(event.get("reviewer_id", "")).strip():
             raise SeriesAudioLedgerError("audio_reviewer_required")
         if str(event.get("reviewer_role", "")).strip().lower() not in {"owner", "admin", "editor"}:
@@ -416,6 +419,18 @@ def resolve_approved_scene_audio(
                          and item.get("artifact_id") == artifact.get("artifact_id")), None)
         if approval is None or approval.get("audio_sha256") != artifact.get("audio_sha256"):
             blockers.append({"scene_id": scene_id, "reason": "scene_audio_not_editorially_approved"})
+            continue
+        approval_bindings = (
+            ("project_id", project_id),
+            ("story_revision", current_story_revision),
+            ("language", language),
+            ("scene_id", scene_id),
+            ("script_sha256", script_sha256),
+            ("illustration_frame_id", scene["illustration"]["frame_id"]),
+            ("illustration_sha256", scene["illustration"]["sha256"]),
+        )
+        if any(str(approval.get(key, "")) != str(expected) for key, expected in approval_bindings):
+            blockers.append({"scene_id": scene_id, "reason": "scene_audio_approval_binding_mismatch"})
             continue
         if any(item.get("event_type") == "series_audio_revoked" and item.get("artifact_id") == artifact.get("artifact_id") for item in events):
             blockers.append({"scene_id": scene_id, "reason": "scene_audio_approval_revoked"})
