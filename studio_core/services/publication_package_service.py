@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 import hashlib
+import io
 import json
 import math
+import posixpath
 import shutil
 import subprocess
 import zipfile
@@ -23,10 +25,11 @@ from studio_core.services.branding_resolver_service import resolve_brand_assets
 from studio_core.services.saga_runtime_service import load_saga_runtime
 from studio_core.services.saga_service import list_sagas
 from studio_core.services.voice_profile_service import get_voice_profile
+from studio_core.services.book_media_service import approved_cover, approved_page_illustrations, validate_private_image
 
 REQUIRED_COMMERCIAL_FIELDS = ["internal_code", "price", "currency", "commercial_status"]
 RECOMMENDED_COMMERCIAL_FIELDS = ["isbn", "asin", "subtitle", "blurb"]
-REQUIRED_OUTPUT_GROUPS = ["covers", "epub"]
+REQUIRED_OUTPUT_GROUPS = ["covers", "illustrations", "epub"]
 OPTIONAL_OUTPUT_GROUPS = ["audiobook", "video"]
 
 
@@ -332,13 +335,91 @@ def _story_origin_validation(project: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": not blocked, "error": blocked[0]["error"] if blocked else "", "blocked_stories": blocked, "provenance_verified": not blocked}
 
 
-def _extract_output_presence(outputs: Dict[str, Any], primary_language: str) -> Dict[str, Any]:
+def _validate_epub_book_media(file_path: Any, expected_page_count: int) -> Dict[str, Any]:
+    validation = _validate_artifact(file_path, "epub")
+    if not validation.get("ok"):
+        return validation
+    try:
+        with zipfile.ZipFile(validation["path"], "r") as archive:
+            names = set(archive.namelist())
+            container = ET.fromstring(archive.read("META-INF/container.xml"))
+            rootfiles = [node.attrib.get("full-path", "") for node in container.iter() if node.tag.rsplit("}", 1)[-1] == "rootfile"]
+            opf_path = next((name for name in rootfiles if name in names), "")
+            if not opf_path:
+                raise ValueError("epub_package_document_missing")
+            package = ET.fromstring(archive.read(opf_path))
+            base = str(Path(opf_path).parent).replace("\\", "/")
+            manifest = [node for node in package.iter() if node.tag.rsplit("}", 1)[-1] == "item"]
+            by_id = {str(node.attrib.get("id", "")): node for node in manifest}
+            cover_items = [node for node in manifest if "cover-image" in str(node.attrib.get("properties", "")).split()]
+            image_items = [node for node in manifest if str(node.attrib.get("media-type", "")).startswith("image/")]
+            page_items = [node for node in image_items if str(node.attrib.get("id", "")).startswith("pageimg")]
+            if len(cover_items) != 1:
+                raise ValueError("epub_cover_manifest_missing_or_ambiguous")
+            if len(page_items) != expected_page_count:
+                raise ValueError("epub_page_illustrations_count_mismatch")
+            for item in image_items:
+                href = str(item.attrib.get("href", "")).strip()
+                href_path = Path(href)
+                if not href or href_path.is_absolute() or ".." in href_path.parts:
+                    raise ValueError("epub_manifest_image_path_invalid")
+                image_path = posixpath.normpath(posixpath.join(base, href))
+                if image_path not in names:
+                    raise ValueError("epub_manifest_image_missing")
+                with Image.open(io.BytesIO(archive.read(image_path))) as image:
+                    image.verify()
+
+            cover_page = by_id.get("coverpage")
+            cover_image = cover_items[0]
+            if cover_page is None:
+                raise ValueError("epub_cover_page_missing")
+            cover_xhtml_path = posixpath.normpath(posixpath.join(base, str(cover_page.attrib.get("href", ""))))
+            cover_xhtml = ET.fromstring(archive.read(cover_xhtml_path))
+            cover_images = [node for node in cover_xhtml.iter() if node.tag.rsplit("}", 1)[-1] == "img"]
+            if len(cover_images) != 1:
+                raise ValueError("epub_cover_page_image_missing")
+            cover_src = str(cover_images[0].attrib.get("src", "")).strip()
+            resolved_cover_src = posixpath.normpath(posixpath.join(base, cover_src))
+            expected_cover_src = posixpath.normpath(posixpath.join(base, str(cover_image.attrib.get("href", ""))))
+            if resolved_cover_src != expected_cover_src:
+                raise ValueError("epub_cover_page_image_reference_mismatch")
+
+            for index in range(1, expected_page_count + 1):
+                page_item = by_id.get(f"page{index}")
+                image_item = by_id.get(f"pageimg{index}")
+                if page_item is None or image_item is None:
+                    raise ValueError("epub_page_manifest_entry_missing")
+                page_href = str(page_item.attrib.get("href", "")).strip()
+                page_path = posixpath.normpath(posixpath.join(base, page_href))
+                page_xhtml = ET.fromstring(archive.read(page_path))
+                page_images = [node for node in page_xhtml.iter() if node.tag.rsplit("}", 1)[-1] == "img"]
+                if len(page_images) != 1:
+                    raise ValueError(f"epub_page_{index}_illustration_missing")
+                src = str(page_images[0].attrib.get("src", "")).strip()
+                actual_image_path = posixpath.normpath(posixpath.join(base, posixpath.dirname(page_href), src))
+                expected_image_path = posixpath.normpath(posixpath.join(base, str(image_item.attrib.get("href", ""))))
+                if actual_image_path != expected_image_path or actual_image_path not in names:
+                    raise ValueError(f"epub_page_{index}_illustration_reference_mismatch")
+    except (KeyError, OSError, ValueError, zipfile.BadZipFile, ET.ParseError) as exc:
+        return {**validation, "ok": False, "error": str(exc) or "epub_embedded_media_invalid"}
+    return {**validation, "ok": True, "embedded_cover": True, "embedded_illustrations": expected_page_count}
+
+
+def _extract_output_presence(outputs: Dict[str, Any], primary_language: str, project: Dict[str, Any] | None = None) -> Dict[str, Any]:
     covers = _safe_dict(outputs.get("covers", {}))
     epub = _safe_dict(outputs.get("epub", {}))
     audiobook = _safe_dict(outputs.get("audiobook", {}))
     video = _safe_dict(outputs.get("video", {}))
-    cover_validation = _validate_artifact(covers.get("file_path"), "cover")
+    cover_validation = approved_cover(project) if project is not None else _validate_artifact(covers.get("file_path"), "cover")
     epub_validation = {str(language): _validate_artifact(_safe_dict(item).get("file_path"), "epub") for language, item in epub.items()}
+    illustration_validation: Dict[str, Any] = {"ok": False, "error": "project_media_context_missing"}
+    if project is not None:
+        story_variants = _safe_dict(project.get("language_variants"))
+        primary_story = _safe_dict(story_variants.get(primary_language)) or _safe_dict(project.get("story"))
+        _illustrated_story, illustration_validation = approved_page_illustrations(project, primary_story, primary_language)
+        primary_epub = _safe_dict(epub.get(primary_language))
+        if illustration_validation.get("ok") and primary_epub.get("file_path"):
+            epub_validation[primary_language] = _validate_epub_book_media(primary_epub.get("file_path"), int(illustration_validation.get("pages_required", 0)))
     audiobook_validation = {}
     for language, raw_item in audiobook.items():
         item = _safe_dict(raw_item)
@@ -359,11 +440,12 @@ def _extract_output_presence(outputs: Dict[str, Any], primary_language: str) -> 
     video_validation = {str(language): _validate_artifact(_safe_dict(item).get("file_path"), "video") for language, item in video.items()}
     return {
         "covers": bool(cover_validation["ok"]),
+        "illustrations": bool(illustration_validation.get("ok")),
         "epub": bool(_safe_dict(epub_validation.get(primary_language)).get("ok")),
         "audiobook": any(item["ok"] for item in audiobook_validation.values()),
         "video": any(item["ok"] for item in video_validation.values()),
         "guide": False,
-        "artifact_validation": {"covers": cover_validation, "epub": epub_validation, "audiobook": audiobook_validation, "video": video_validation, "guide": {"ok": False, "error": "guide_format_not_announced_until_verified"}},
+        "artifact_validation": {"covers": cover_validation, "illustrations": illustration_validation, "epub": epub_validation, "audiobook": audiobook_validation, "video": video_validation, "guide": {"ok": False, "error": "guide_format_not_announced_until_verified"}},
     }
 
 
@@ -476,7 +558,7 @@ def build_publication_package(project: Dict[str, Any]) -> Dict[str, Any]:
     required_checks = _check_required_fields(commercial)
     recommended_checks = _check_recommended_fields(commercial)
     primary_language = _normalize_str(project.get("language")) or _normalize_str(runtime.get("default_language")) or "pt-PT"
-    output_presence = _extract_output_presence(outputs, primary_language)
+    output_presence = _extract_output_presence(outputs, primary_language, project)
     story_origin = _story_origin_validation(project)
     readiness = _build_readiness(required_checks, recommended_checks, output_presence, story_origin)
 

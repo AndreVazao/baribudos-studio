@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { buildCover, listIps, listProjects, uploadIllustrationForCover } from "../api.js"
+import { approveCover, buildCover, listIps, listProjects, uploadIllustrationForCover } from "../api.js"
 
 const LANGUAGES = [
   { value: "pt-PT", label: "Português (PT-PT)" },
@@ -50,6 +50,8 @@ export default function IpCoverBuilderPanel({ user, onCoverBuilt }) {
   const [illustrationPreview, setIllustrationPreview] = useState("")
   const [uploading, setUploading] = useState(false)
   const [result, setResult] = useState(null)
+  const [coverApproved, setCoverApproved] = useState(false)
+  const [approvingCover, setApprovingCover] = useState(false)
 
   useEffect(() => {
     loadData()
@@ -138,10 +140,27 @@ export default function IpCoverBuilderPanel({ user, onCoverBuilt }) {
       })
       const built = res?.result || null
       setResult(built)
+      setCoverApproved(false)
       onCoverBuilt?.(selectedProjectId, built)
       alert("Capa gerada com sucesso.")
     } catch (error) {
       alert(error?.message || "Erro ao gerar capa.")
+    }
+  }
+
+
+  async function handleApproveCover() {
+    if (!selectedProjectId || !result?.file_path) return
+    try {
+      setApprovingCover(true)
+      await approveCover(selectedProjectId)
+      setCoverApproved(true)
+      await loadData()
+      alert("Capa validada e aprovada editorialmente.")
+    } catch (error) {
+      alert(error?.message || "Não foi possível aprovar a capa.")
+    } finally {
+      setApprovingCover(false)
     }
   }
 
@@ -253,6 +272,22 @@ export default function IpCoverBuilderPanel({ user, onCoverBuilt }) {
           <div><strong>Ficheiro:</strong> {result.file_name}</div>
           <div><strong>Capa:</strong> {String(result.file_path || "").replace(/\\/g, "/").split("/").pop()}</div>
           <div><strong>Badge:</strong> {String(result.badge_file_path || "").replace(/\\/g, "/").split("/").pop()}</div>
+          <div><strong>Aprovação editorial:</strong> {coverApproved ? "Aprovada" : "Pendente"}</div>
+          <button
+            onClick={handleApproveCover}
+            disabled={approvingCover || coverApproved}
+            style={{
+              padding: "10px 12px",
+              borderRadius: 12,
+              border: "none",
+              background: coverApproved ? "#64748b" : "#166534",
+              color: "#fff",
+              fontWeight: 700,
+              cursor: approvingCover || coverApproved ? "default" : "pointer"
+            }}
+          >
+            {approvingCover ? "A validar..." : coverApproved ? "Capa aprovada" : "Aprovar capa editorialmente"}
+          </button>
         </div>
       ) : null}
     </Card>

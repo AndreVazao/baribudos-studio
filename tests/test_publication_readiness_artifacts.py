@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import hashlib
+import io
 import unittest
 import zipfile
 from pathlib import Path
@@ -36,15 +37,28 @@ class VerifiedArtifactTests(unittest.TestCase):
             '<rootfiles><rootfile full-path="OEBPS/content.opf" '
             'media-type="application/oebps-package+xml"/></rootfiles></container>'
         )
+        cover_bytes = io.BytesIO()
+        page_bytes = io.BytesIO()
+        Image.new("RGB", (32, 48), "white").save(cover_bytes, format="PNG")
+        Image.new("RGB", (24, 36), "white").save(page_bytes, format="PNG")
         opf = (
             '<?xml version="1.0"?>'
             '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book">'
-            '<metadata/><manifest/><spine/></package>'
+            '<metadata/><manifest>'
+            '<item id="coverpage" href="cover.xhtml" media-type="application/xhtml+xml"/>'
+            '<item id="page1" href="text/page_001.xhtml" media-type="application/xhtml+xml"/>'
+            '<item id="coverimage" href="images/cover.png" media-type="image/png" properties="cover-image"/>'
+            '<item id="pageimg1" href="images/page_001.png" media-type="image/png"/>'
+            '</manifest><spine><itemref idref="coverpage"/><itemref idref="page1"/></spine></package>'
         )
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
             archive.writestr("META-INF/container.xml", container)
             archive.writestr("OEBPS/content.opf", opf)
+            archive.writestr("OEBPS/cover.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml"><body><img src="images/cover.png"/></body></html>')
+            archive.writestr("OEBPS/text/page_001.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml"><body><img src="../images/page_001.png"/></body></html>')
+            archive.writestr("OEBPS/images/cover.png", cover_bytes.getvalue())
+            archive.writestr("OEBPS/images/page_001.png", page_bytes.getvalue())
         return path
 
     def test_missing_and_outside_files_are_rejected(self) -> None:
@@ -189,6 +203,8 @@ class VerifiedArtifactTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
 
     def _publishable_project(self, cover: Path, epub: Path, ready_flag: bool) -> dict:
+        page_image = self.root / "page.png"
+        Image.new("RGB", (24, 36), "white").save(page_image)
         return {
             "id": "project-ready-test",
             "title": "Original story",
@@ -200,6 +216,18 @@ class VerifiedArtifactTests(unittest.TestCase):
                 "raw_text": "Uma história original e revista.",
                 "generation_engine": "provider_backed",
                 "generation_status": "generated_needs_review",
+                "pages": [{"pageNumber": 1, "title": "Página 1", "text": "Uma página original."}],
+            },
+            "illustration_pipeline": {
+                "language": "pt-PT",
+                "frames": [{
+                    "id": "frame-page-1", "page_number": 1, "frame_type": "book_page",
+                    "status": "approved", "approval_state": "approved", "approved": True,
+                    "image_path": str(self.root / "page.png"),
+                    "approved_image_sha256": hashlib.sha256((self.root / "page.png").read_bytes()).hexdigest(),
+                    "approved_by": "test-editor",
+                    "approved_role": "editor",
+                }],
             },
             "commercial": {
                 "internal_code": "BB-001",
@@ -212,7 +240,15 @@ class VerifiedArtifactTests(unittest.TestCase):
                 "blurb": "Descrição comercial",
             },
             "outputs": {
-                "covers": {"file_path": str(cover)},
+                "covers": {
+                    "file_path": str(cover),
+                    "editorial_approval": {
+                        "status": "approved",
+                        "sha256": hashlib.sha256(cover.read_bytes()).hexdigest(),
+                        "approved_by": "test-editor",
+                        "approved_role": "editor",
+                    },
+                },
                 "epub": {"pt-PT": {"file_path": str(epub)}},
             },
         }
@@ -275,6 +311,7 @@ class VerifiedArtifactTests(unittest.TestCase):
         recommended = [{"field": name, "required": False, "ok": True} for name in packages.RECOMMENDED_COMMERCIAL_FIELDS]
         presence = {
             "covers": True,
+            "illustrations": True,
             "epub": True,
             "artifact_validation": {"covers": {"ok": True}, "epub": {"pt-PT": {"ok": True}}},
         }

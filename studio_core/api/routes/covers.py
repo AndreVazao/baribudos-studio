@@ -8,7 +8,8 @@ from studio_core.services.auth_principal import AuthenticatedPrincipal, require_
 from studio_core.services.project_route_auth import assert_project_access
 from studio_core.services.cover_service import build_cover
 from studio_core.services.story_approval_ledger_service import is_project_story_approved
-from studio_core.services.project_write_lock_service import project_write_lock_payload_dependency
+from studio_core.services.project_write_lock_service import project_write_lock_payload_dependency, project_write_lock_path_dependency
+from studio_core.services.book_media_service import validate_private_image
 
 router = APIRouter(prefix="/covers", tags=["covers"])
 PROJECTS_FILE = "data/projects.json"
@@ -70,3 +71,45 @@ def create_cover(
         raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/approve/{project_id}", dependencies=[Depends(project_write_lock_path_dependency)])
+def approve_cover(
+    project_id: str,
+    principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor")),
+) -> dict:
+    assert_project_access(project_id, principal)
+    project = _get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    outputs = project.get("outputs") if isinstance(project.get("outputs"), dict) else {}
+    cover = outputs.get("covers") if isinstance(outputs.get("covers"), dict) else {}
+    cover_path = str(cover.get("file_path") or project.get("cover_image") or "").strip()
+    validation = validate_private_image(cover_path)
+    if not validation.get("ok"):
+        raise HTTPException(status_code=409, detail=f"Capa não pode ser aprovada: {validation.get('error')}.")
+    approval = {
+        "status": "approved",
+        "sha256": validation["sha256"],
+        "approved_at": now_iso(),
+        "approved_by": principal.user_id,
+        "approved_role": principal.role,
+    }
+    updated = update_json_item(
+        PROJECTS_FILE,
+        project_id,
+        lambda current: {
+            **current,
+            "outputs": {
+                **(current.get("outputs", {}) or {}),
+                "covers": {
+                    **((current.get("outputs", {}) or {}).get("covers", {}) or {}),
+                    "file_path": validation["path"],
+                    "editorial_approval": approval,
+                },
+            },
+            "cover_image": validation["path"],
+            "updated_at": now_iso(),
+        },
+    )
+    return {"ok": True, "cover_approval": approval, "project": updated}

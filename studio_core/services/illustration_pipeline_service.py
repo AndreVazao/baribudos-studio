@@ -6,6 +6,7 @@ from uuid import uuid4
 from studio_core.core.models import now_iso
 from studio_core.core.storage import append_json_item, read_json, update_json_item
 from studio_core.services.saga_runtime_service import load_saga_runtime
+from studio_core.services.book_media_service import validate_private_image
 
 PROJECTS_FILE = "data/projects.json"
 ILLUSTRATION_RUNS_FILE = "data/illustration_runs.json"
@@ -324,6 +325,8 @@ def update_illustration_frame_status(
     approved: bool | None = None,
     image_path: str | None = None,
     uploaded_manually: bool | None = None,
+    approved_by: str = "",
+    approved_role: str = "",
 ) -> Dict[str, Any]:
     project = _get_project(project_id)
     if not project:
@@ -343,11 +346,28 @@ def update_illustration_frame_status(
             next_frames.append(frame)
             continue
 
+        next_image_path = str(image_path).strip() if image_path is not None else str(frame.get("image_path", "")).strip()
+        next_approved = bool(approved) if approved is not None else bool(frame.get("approved", False))
+        requested_status = str(status).strip() if status is not None else str(frame.get("status", "planned"))
+        if requested_status not in {"planned", "pending_approval", "awaiting_upload", "uploaded_needs_review", "rejected", "approved"}:
+            raise ValueError("Estado de frame inválido.")
+        if not next_approved and requested_status == "approved":
+            requested_status = "pending_approval"
+        validation = validate_private_image(next_image_path) if next_approved else {"ok": False, "sha256": ""}
+        if next_approved and (not str(approved_by or "").strip() or str(approved_role or "").strip().lower() not in {"owner", "admin", "editor"}):
+            raise ValueError("Aprovação editorial autenticada necessária.")
+        if next_approved and not validation.get("ok"):
+            raise ValueError(f"Não é possível aprovar a ilustração: {validation.get('error')}.")
         next_frame = {
             **frame,
-            "status": str(status).strip() if status is not None else frame.get("status", "planned"),
-            "approved": bool(approved) if approved is not None else bool(frame.get("approved", False)),
-            "image_path": str(image_path).strip() if image_path is not None else str(frame.get("image_path", "")).strip(),
+            "status": "approved" if next_approved else requested_status,
+            "approval_state": "approved" if next_approved else "pending",
+            "approved": next_approved,
+            "approved_image_sha256": validation.get("sha256", "") if next_approved else "",
+            "approved_at": now_iso() if next_approved else "",
+            "approved_by": str(approved_by or "").strip() if next_approved else "",
+            "approved_role": str(approved_role or "").strip() if next_approved else "",
+            "image_path": next_image_path,
             "uploaded_manually": bool(uploaded_manually) if uploaded_manually is not None else bool(frame.get("uploaded_manually", False)),
             "updated_at": now_iso(),
         }

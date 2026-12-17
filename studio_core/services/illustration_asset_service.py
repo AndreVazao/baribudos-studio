@@ -9,6 +9,7 @@ from studio_core.core.config import resolve_storage_path
 from studio_core.core.models import now_iso
 from studio_core.core.storage import update_json_item
 from studio_core.services.illustration_pipeline_service import get_project_illustration_pipeline
+from studio_core.services.book_media_service import validate_private_image
 
 PROJECTS_FILE = "data/projects.json"
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -58,9 +59,14 @@ def attach_uploaded_frame_image(*, project_id: str, frame_id: str, source_path: 
     output_dir.mkdir(parents=True, exist_ok=True)
     target_path = output_dir / _build_storage_name(frame_id, original_filename)
     shutil.copy2(src, target_path)
+    validation = validate_private_image(str(target_path))
+    if not validation.get("ok"):
+        target_path.unlink(missing_ok=True)
+        raise ValueError(f"Imagem inválida para o frame {frame_id}: {validation.get('error')}.")
     image_record = {
         "id": str(uuid4()), "frame_id": frame_id, "frame_type": frame_type,
         "file_name": target_path.name, "file_path": str(target_path), "uploaded_at": now_iso(),
+        "approval_state": "pending", "sha256": validation["sha256"],
     }
 
     def updater(current: Dict[str, Any]) -> Dict[str, Any]:
@@ -70,7 +76,8 @@ def attach_uploaded_frame_image(*, project_id: str, frame_id: str, source_path: 
             frame = _safe_dict(item)
             if str(frame.get("id", "")).strip() == str(frame_id).strip():
                 updated_frames.append({
-                    **frame, "status": "uploaded", "approved": True,
+                    **frame, "status": "uploaded_needs_review", "approval_state": "pending",
+                    "approved": False, "approved_image_sha256": "",
                     "uploaded_manually": True, "image_path": str(target_path), "updated_at": now_iso(),
                 })
             else:

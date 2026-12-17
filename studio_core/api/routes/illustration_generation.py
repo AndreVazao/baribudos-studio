@@ -109,8 +109,11 @@ async def import_generated_image(
     frame_id: str = Form(...),
     approve: bool = Form(True),
     file: UploadFile = File(...),
-    _principal=Depends(require_project_form_access),
+    principal: AuthenticatedPrincipal = Depends(require_roles(*_PROJECT_ROLES)),
+    _project_access=Depends(require_project_form_access),
 ) -> dict:
+    if approve and principal.role.strip().lower() not in {"owner", "admin", "editor"}:
+        raise HTTPException(status_code=403, detail="A aprovação editorial exige owner, admin ou editor.")
     suffix = Path(file.filename or "frame.png").suffix or ".png"
     tmp_path = ""
     try:
@@ -135,6 +138,8 @@ async def import_generated_image(
             temp_path=tmp_path,
             original_filename=file.filename or f"{frame_id}.png",
             approve=approve,
+            approved_by=principal.user_id,
+            approved_role=principal.role,
         )
     except HTTPException:
         raise

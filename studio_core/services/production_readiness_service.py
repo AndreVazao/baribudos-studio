@@ -5,6 +5,7 @@ from typing import Any, Dict, List
 from studio_core.core.models import now_iso
 from studio_core.core.storage import get_json_item, update_json_item
 from studio_core.services.publication_package_service import build_publication_package
+from studio_core.services.book_media_service import approved_cover, approved_page_illustrations
 
 PROJECTS_FILE = "data/projects.json"
 
@@ -77,12 +78,18 @@ def build_production_readiness(project: Dict[str, Any]) -> Dict[str, Any]:
     story_text = _story_text(project)
     publication_package = _safe_dict(project.get("publication_package"))
     frozen_at = _text(project.get("publication_package_frozen_at"))
+    primary_language = _text(project.get("language")) or "pt-PT"
+    story_variants = _safe_dict(project.get("language_variants"))
+    primary_story = _safe_dict(story_variants.get(primary_language)) or _safe_dict(project.get("story"))
+    cover_validation = approved_cover(project)
+    _illustrated_story, illustration_readiness = approved_page_illustrations(project, primary_story, primary_language)
 
     production_checks = [
         {"key": "title", "label": "Project title", "ok": bool(_text(project.get("title")))},
         {"key": "language", "label": "Primary language", "ok": bool(_text(project.get("language")))},
         {"key": "story", "label": "Story raw text", "ok": bool(story_text)},
-        {"key": "cover", "label": "Cover image", "ok": bool(_text(project.get("cover_image")) or _text(project.get("illustration_path")))},
+        {"key": "cover", "label": "Approved cover physically present and decodable", "ok": bool(cover_validation.get("ok")), "reason": cover_validation.get("error", "")},
+        {"key": "illustrations", "label": "One approved illustration per story page", "ok": bool(illustration_readiness.get("ok")), "reason": illustration_readiness.get("missing", []) + illustration_readiness.get("rejected", [])},
         {"key": "outputs", "label": "Any production output", "ok": bool(outputs)},
     ]
 
@@ -90,7 +97,7 @@ def build_production_readiness(project: Dict[str, Any]) -> Dict[str, Any]:
         {"key": "headline", "label": "Website headline", "ok": bool(_text(marketing.get("teaser_headline")))},
         {"key": "subtitle", "label": "Website subtitle", "ok": bool(_text(marketing.get("teaser_subtitle")))},
         {"key": "cta", "label": "Website CTA", "ok": bool(_text(marketing.get("teaser_cta_label")))},
-        {"key": "cover", "label": "Website cover", "ok": bool(_text(marketing.get("teaser_cover_url")) or _text(project.get("cover_image")))},
+        {"key": "cover", "label": "Website cover approved and physically present", "ok": bool(cover_validation.get("ok")), "reason": cover_validation.get("error", "")},
         {"key": "gallery", "label": "Website gallery", "ok": len(_safe_list(marketing.get("teaser_gallery"))) > 0},
         {"key": "public-state", "label": "Public state prepared", "ok": _text(marketing.get("public_state")) in {"teaser_ready", "prelaunch_public", "launch_ready", "published"}},
     ]
@@ -109,13 +116,14 @@ def build_production_readiness(project: Dict[str, Any]) -> Dict[str, Any]:
     ebook_checks = [
         {"key": "package-frozen", "label": "Package frozen for ebook", "ok": bool(frozen_at)},
         {"key": "commercial-copy", "label": "Commercial copy exists", "ok": bool(_text(marketing.get("teaser_subtitle")) or _text(marketing.get("teaser_excerpt")))},
-        {"key": "cover-ready", "label": "Cover ready", "ok": bool(_text(marketing.get("teaser_cover_url")) or _text(project.get("cover_image")))},
+        {"key": "cover-ready", "label": "Approved cover ready", "ok": bool(cover_validation.get("ok")), "reason": cover_validation.get("error", "")},
+        {"key": "illustrations-ready", "label": "Approved page illustrations ready", "ok": bool(illustration_readiness.get("ok")), "reason": illustration_readiness.get("missing", []) + illustration_readiness.get("rejected", [])},
     ]
 
     audiobook_checks = [
         {"key": "story", "label": "Story text exists", "ok": bool(story_text)},
         {"key": "commercial-copy", "label": "Commercial copy exists", "ok": bool(_text(marketing.get("teaser_excerpt")) or _text(marketing.get("teaser_subtitle")))},
-        {"key": "cover-ready", "label": "Cover ready", "ok": bool(_text(marketing.get("teaser_cover_url")) or _text(project.get("cover_image")))},
+        {"key": "cover-ready", "label": "Approved cover ready", "ok": bool(cover_validation.get("ok")), "reason": cover_validation.get("error", "")},
     ]
 
     sections = {

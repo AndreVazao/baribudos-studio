@@ -5,6 +5,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
+
+from studio_core.core.config import APP_CONFIG
+
 from studio_core.services import illustration_generation_runtime_service as runtime
 from studio_core.services import illustration_asset_service as assets
 from studio_core.services import local_ai_installer_service as installer
@@ -136,17 +140,20 @@ class IllustrationRuntimeFailClosedTests(unittest.TestCase):
         ]}}
         with tempfile.TemporaryDirectory() as temp:
             source = Path(temp) / "manual.png"
-            source.write_bytes(b"manual-image")
+            Image.new("RGB", (32, 32), "white").save(source)
             def update(_path, _project_id, updater):
                 return updater(project)
-            with patch.object(assets, "get_project_illustration_pipeline", return_value=project["illustration_pipeline"]), \
+            with patch.object(APP_CONFIG, "storage_root", Path(temp)), \
+                 patch.object(assets, "get_project_illustration_pipeline", return_value=project["illustration_pipeline"]), \
                  patch.object(assets, "_frame_output_dir", return_value=Path(temp) / "manual-out"), \
                  patch.object(assets, "update_json_item", side_effect=update):
                 result = assets.attach_uploaded_frame_image(
                     project_id="p1", frame_id="f1", source_path=str(source), original_filename="manual.png"
                 )
         frame = result["project"]["illustration_pipeline"]["frames"][0]
-        self.assertTrue(frame["approved"])
+        self.assertFalse(frame["approved"])
+        self.assertEqual(frame["status"], "uploaded_needs_review")
+        self.assertEqual(frame["approval_state"], "pending")
         self.assertTrue(frame["uploaded_manually"])
 
 

@@ -14,6 +14,7 @@ from studio_core.services.story_generation_engine import generate_canon_story
 from studio_core.services.story_approval_ledger_service import is_project_story_approved
 from studio_core.services.story_service import generate_volume_guide
 from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
+from studio_core.services.book_media_service import approved_cover, approved_page_illustrations
 
 
 def _safe_dict(value: Any) -> Dict[str, Any]:
@@ -114,19 +115,23 @@ def _build_ebook_outputs(
     metadata = _safe_dict(runtime.get("metadata", {}))
     project_id = str(project.get("id", "")).strip()
     project_title = str(project.get("title", "Projeto")).strip() or "Projeto"
-    cover_path = (cover_output or {}).get("file_path") or project.get("cover_image") or None
-
+    cover = approved_cover(project)
+    if not cover.get("ok"):
+        raise ValueError(f"EPUB bloqueado: capa {cover.get('error')}.")
     outputs: Dict[str, Any] = {}
     for language, story in story_variants.items():
-        illustrated_story = enrich_story_pages_with_illustrations(project, story)
+        illustrated_story, illustration_readiness = approved_page_illustrations(project, story, language)
+        if not illustration_readiness.get("ok"):
+            raise ValueError(f"EPUB bloqueado para {language}: ilustrações aprovadas em falta ou inválidas: {illustration_readiness}.")
         outputs[language] = build_epub(
             illustrated_story,
             project_id=project_id,
             project_title=project_title,
             language=language,
             author=str(metadata.get("author_default", "")).strip() or "Autor",
-            cover_path=cover_path,
+            cover_path=cover["path"],
             saga_id=str(runtime.get("slug", "baribudos")),
+            require_approved_media=True,
         )
     return outputs
 

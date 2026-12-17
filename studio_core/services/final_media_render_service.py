@@ -12,6 +12,7 @@ from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.ebook_service import build_epub
 from studio_core.services.ip_runtime_service import load_ip_runtime
+from studio_core.services.book_media_service import approved_cover, approved_page_illustrations
 from studio_core.services.story_approval_ledger_service import is_project_story_approved
 
 PROJECTS_FILE = "data/projects.json"
@@ -111,14 +112,21 @@ def export_epub_from_story(project_id: str, language: str = "") -> Dict[str, Any
     saga_id = _safe_text(project.get("saga_slug")) or "baribudos"
     runtime = load_ip_runtime(saga_id)
     metadata = _safe_dict(runtime.get("metadata", {}))
+    cover = approved_cover(project)
+    if not cover.get("ok"):
+        raise ValueError(f"EPUB bloqueado: capa {cover.get('error')}.")
+    illustrated_story, illustration_readiness = approved_page_illustrations(project, story, target_language)
+    if not illustration_readiness.get("ok"):
+        raise ValueError(f"EPUB bloqueado: ilustrações aprovadas em falta ou inválidas: {illustration_readiness}.")
     ebook_output = build_epub(
-        story,
+        illustrated_story,
         project_id=project_id,
         project_title=_safe_text(project.get("title")) or "Projeto",
         language=target_language,
         author=_safe_text(metadata.get("author_default")) or "Autor",
-        cover_path=_safe_text(project.get("cover_image")) or None,
+        cover_path=cover["path"],
         saga_id=saga_id,
+        require_approved_media=True,
     )
 
     updated = update_json_item(
