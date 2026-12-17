@@ -8,7 +8,7 @@ from studio_core.services.auth_principal import AuthenticatedPrincipal, require_
 from studio_core.services.project_route_auth import assert_project_access
 from studio_core.services.cover_service import build_cover
 from studio_core.services.story_approval_ledger_service import is_project_story_approved
-from studio_core.services.project_write_lock_service import project_write_lock_payload_dependency
+from studio_core.services.project_write_lock_service import project_write_lock_payload_dependency, project_write_lock_path_dependency
 from studio_core.services.book_media_service import validate_private_image
 
 router = APIRouter(prefix="/covers", tags=["covers"])
@@ -73,7 +73,7 @@ def create_cover(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/approve/{project_id}", dependencies=[Depends(project_write_lock_payload_dependency)])
+@router.post("/approve/{project_id}", dependencies=[Depends(project_write_lock_path_dependency)])
 def approve_cover(
     project_id: str,
     principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor")),
