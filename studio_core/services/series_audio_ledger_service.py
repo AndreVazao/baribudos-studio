@@ -416,6 +416,13 @@ def approve_series_audio_artifact(
         if str(artifact.get(key, "")) != str(expected):
             raise SeriesAudioLedgerError(f"series_audio_{key}_binding_mismatch")
     validate_audio_artifact(str(artifact["audio_relative_path"]), str(artifact["audio_sha256"]))
+    _require_active_voice_consent(
+        events,
+        project_id,
+        language,
+        str(artifact.get("voice_identity_id") or ""),
+        str(artifact.get("consent_record_id") or ""),
+    )
     if any(item.get("event_type") == "series_audio_revoked" and item.get("artifact_id") == artifact_id for item in events):
         raise SeriesAudioLedgerError("series_audio_artifact_revoked")
     approval = {
