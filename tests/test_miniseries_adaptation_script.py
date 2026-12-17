@@ -267,7 +267,10 @@ class MiniseriesVideoRouteTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as raised:
                 videos.export_video("project-1", {"language": "pt-PT"}, self.principal)
         self.assertEqual(raised.exception.status_code, 409)
-        self.assertIn("ilustração", str(raised.exception.detail).lower())
+        self.assertIsInstance(raised.exception.detail, dict)
+        self.assertEqual(raised.exception.detail["message"], "Ilustrações aprovadas obrigatórias.")
+        missing = raised.exception.detail["illustrations"]["missing"]
+        self.assertEqual(missing, [{"page_number": 2, "reason": "illustration_missing_or_ambiguous"}])
 
 
 if __name__ == "__main__":
