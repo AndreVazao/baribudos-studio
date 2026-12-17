@@ -229,7 +229,7 @@ def _build_cover_xhtml(
 def _build_page_xhtml(book_title: str, page_title: str, text: str, image_file_name: str = "") -> str:
     paragraphs = "\n".join(f"  <p>{_escape(par)}</p>" for par in _paragraphize(text))
     image_html = (
-        f'  <div class="page-image"><img src="images/{_escape(image_file_name)}" alt="{_escape(page_title)}"/></div>\n'
+        f'  <div class="page-image"><img src="../images/{_escape(image_file_name)}" alt="{_escape(page_title)}"/></div>\n'
         if image_file_name else ""
     )
     return f"""<?xml version="1.0" encoding="utf-8"?>
