@@ -5,6 +5,10 @@ Scope: Studio project output metadata; no database migration or production-data 
 
 ## Non-negotiable separation
 
+The first adaptation slice creates one scene per approved story page. Each scene's narration_text is copied directly from that page's approved text; no dialogue, transitions, or connective narration is invented. Every scene must reference the unique approved illustration for the same page. Template lineage is rejected independently of mutable approval flags.
+
+The generated video remains a silent animatic. A script is not a narration recording, and a scene's source text must never be treated as an audio artifact.
+
 The audiobook is the complete spoken edition of the canonical story. It must never be supplied to the miniseries renderer as narration.
 
 A miniseries requires its own adaptation script, its own separately approved narration/dialogue track, and traceable voice consent. The current FFmpeg slideshow renderer is an **animatic renderer**, not a character-animation pipeline. Every output from it must remain **animatic_only** and **finalizable=false**, even when a separate technical audio track is supplied in an isolated renderer test.
@@ -14,6 +18,10 @@ A miniseries requires its own adaptation script, its own separately approved nar
 No project-embedded approval metadata is currently trusted as an authoritative approval source. The resolver deliberately returns no series-audio path until an immutable, server-owned editorial approval ledger exists and can be read by the backend. A field such as status=approved, a client-supplied decision ID, or a consent-shaped JSON object is not sufficient by itself.
 
 Consequences:
+
+- The video export route now creates a page-faithful adaptation script and passes only the matching approved page illustrations to the animatic renderer.
+- The script and scene mapping are attached to the animatic result for editorial review.
+- Scene audio remains unavailable until a server-owned, authenticated approval and consent ledger can bind a real decoded audio artifact to the exact scene and approved script revision.
 
 - Studio factory, manual production pipeline and video export route do not pass any project audio to the miniseries renderer.
 - The legacy audiobook output and legacy audio_path field are ignored.
