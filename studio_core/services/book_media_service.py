@@ -107,6 +107,9 @@ def approved_page_illustrations(project: Dict[str, Any], story: Dict[str, Any], 
         if str(frame.get("approved_image_sha256") or "") != validation["sha256"]:
             rejected.append({"page_number": page_number, "frame_id": frame.get("id", ""), "reason": "illustration_approval_stale"})
             continue
+        if not str(frame.get("approved_by") or "").strip() or str(frame.get("approved_role") or "").strip().lower() not in {"owner", "admin", "editor"}:
+            rejected.append({"page_number": page_number, "frame_id": frame.get("id", ""), "reason": "illustration_approval_provenance_missing"})
+            continue
         by_page.setdefault(page_number, []).append({**frame, "validated_image": validation})
     enriched = []
     missing: List[Dict[str, Any]] = []
