@@ -46,12 +46,6 @@ def build_website_payload_from_package(package: Dict[str, Any]) -> Dict[str, Any
         if url and url not in logos:
             logos.append(url)
 
-    downloadable_files: list[str] = []
-    epub_outputs = _safe_dict(outputs.get("epub"))
-    for item in epub_outputs.values():
-        file_path = _normalize_text(_safe_dict(item).get("file_path"))
-        if file_path:
-            downloadable_files.append(file_path)
 
     payload = {
         "project_id": _normalize_text(website_payload.get("project_id")),
@@ -75,7 +69,8 @@ def build_website_payload_from_package(package: Dict[str, Any]) -> Dict[str, Any
             "sample_pages": _safe_list(raw_assets.get("sample_pages")),
             "audiobook_preview": raw_assets.get("audiobook_preview") or None,
             "video_trailer": raw_assets.get("video_trailer") or raw_assets.get("trailer_thumbnail") or None,
-            "downloadable_files": downloadable_files,
+            "downloadable_files": [],
+            "private_downloads": [],
             "studio_logo": raw_assets.get("studio_logo") or "",
             "primary_logo": raw_assets.get("primary_logo") or "",
             "secondary_logos": _safe_list(raw_assets.get("secondary_logos")),

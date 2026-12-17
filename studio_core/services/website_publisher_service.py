@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import time
+import mimetypes
+from pathlib import Path
 from typing import Any, Dict, List
 from urllib import error, request
+from urllib.parse import urlsplit, urlunsplit
 
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, update_json_item
@@ -284,21 +288,120 @@ def _write_website_operational_state(
     return update_json_item(PROJECTS_FILE, project_id, updater)
 
 
-def build_publish_envelope(project_id: str) -> Dict[str, Any]:
-    project = _load_project(project_id)
-    if not project:
-        raise ValueError("project_not_found")
 
-    package = build_publication_package(project)
+def _collect_transfer_assets(project_id: str, package: Dict[str, Any], variant_id: str) -> List[Dict[str, Any]]:
+    checks = _safe_dict(package.get("checks"))
+    presence = _safe_dict(checks.get("output_presence"))
+    validation = _safe_dict(presence.get("artifact_validation"))
+    transfer: List[Dict[str, Any]] = []
+
+    def add_asset(path_value: Any, kind: str, role: str, language: str = "") -> None:
+        path = _normalize_text(path_value)
+        if not path:
+            raise ValueError(f"website_asset_source_missing:{role}:{language}")
+        from studio_core.services.publication_package_service import _validate_artifact
+        verified = _validate_artifact(path, kind)
+        if not verified.get("ok"):
+            raise ValueError(f"website_asset_source_invalid:{role}:{language}:{verified.get('error', '')}")
+        source = Path(verified["path"])
+        content = source.read_bytes()
+        digest = hashlib.sha256(content).hexdigest()
+        if digest != _normalize_text(verified.get("sha256")) or len(content) != int(verified.get("size_bytes") or 0):
+            raise ValueError(f"website_asset_changed_after_freeze:{role}:{language}")
+        mime = "application/epub+zip" if kind == "epub" else mimetypes.guess_type(source.name)[0]
+        if kind == "cover" and mime not in {"image/jpeg", "image/png", "image/webp"}:
+            raise ValueError("website_cover_mime_unsupported")
+        if kind == "epub":
+            mime = "application/epub+zip"
+        if kind == "audiobook" and mime in {"audio/x-wav", "audio/wave"}:
+            mime = "audio/wav"
+        if kind == "audiobook" and mime not in {"audio/mpeg", "audio/wav"}:
+            raise ValueError("website_audiobook_mime_unsupported")
+        if kind == "video" and mime != "video/mp4":
+            raise ValueError("website_video_mime_unsupported")
+        if len(content) > 100 * 1024 * 1024:
+            raise ValueError("website_asset_exceeds_receiver_limit")
+        if not mime:
+            raise ValueError(f"website_asset_mime_unknown:{role}:{language}")
+        asset_id = hashlib.sha256(f"{project_id}|{variant_id}|{role}|{language}|{digest}".encode("utf-8")).hexdigest()
+        transfer.append({
+            "manifest": {
+                "asset_id": asset_id, "role": role, "sha256": digest,
+                "content_type": mime, "size": len(content),
+            },
+            "source_path": str(source),
+        })
+
+    cover = _safe_dict(validation.get("covers"))
+    if not cover.get("ok"):
+        raise ValueError("website_cover_not_validated")
+    add_asset(cover.get("path"), "cover", "PUBLIC_COVER")
+
+    epub_rows = _safe_dict(validation.get("epub"))
+    primary_language = _normalize_text(_safe_dict(package.get("website_payload")).get("language")) or "pt-PT"
+    primary = _safe_dict(epub_rows.get(primary_language))
+    if not primary.get("ok"):
+        raise ValueError("website_primary_epub_not_validated")
+    for language, item in sorted(epub_rows.items()):
+        row = _safe_dict(item)
+        if row.get("ok"):
+            add_asset(row.get("path"), "epub", "PAID_EBOOK", str(language))
+
+    for group, kind, role in (
+        ("audiobook", "audiobook", "PAID_AUDIOBOOK"),
+        ("video", "video", "PAID_VIDEO"),
+    ):
+        for language, item in sorted(_safe_dict(validation.get(group)).items()):
+            row = _safe_dict(item)
+            if row.get("ok"):
+                add_asset(row.get("path"), kind, role, str(language))
+    return transfer
+
+
+def _upload_transfer_assets(target_url: str, api_key: str, transfer: List[Dict[str, Any]]) -> None:
+    parsed = urlsplit(target_url)
+    host = (parsed.hostname or "").rstrip(".").lower()
+    loopback = host == "localhost" or host.endswith(".localhost")
+    if host and not loopback:
+        try:
+            loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            loopback = False
+    if not parsed.netloc or parsed.username or parsed.password or not host:
+        raise ValueError("website_publish_url_invalid")
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback):
+        raise ValueError("website_publish_https_required")
+    for item in transfer:
+        manifest = _safe_dict(item.get("manifest"))
+        path = Path(_normalize_text(item.get("source_path")))
+        content = path.read_bytes()
+        digest = hashlib.sha256(content).hexdigest()
+        if len(content) != int(manifest.get("size") or 0) or digest != _normalize_text(manifest.get("sha256")):
+            raise ValueError(f"website_asset_changed_before_transfer:{manifest.get('asset_id', '')}")
+        endpoint = urlunsplit((parsed.scheme, parsed.netloc, f"/api/studio/assets/{manifest['asset_id']}", "", ""))
+        upload = request.Request(
+            endpoint, data=content, method="PUT",
+            headers={
+                "Content-Type": "application/octet-stream",
+                "x-studio-api-key": api_key,
+                "x-asset-content-type": str(manifest["content_type"]),
+                "x-asset-size": str(manifest["size"]),
+                "x-asset-sha256": str(manifest["sha256"]),
+            },
+        )
+        with request.urlopen(upload, timeout=120) as response:
+            result = json.loads(response.read().decode("utf-8") or "{}")
+            if response.status not in {200, 201} or not result.get("ok"):
+                raise RuntimeError(f"website_asset_upload_rejected:{manifest['asset_id']}")
+
+
+def _build_publish_envelope(project: Dict[str, Any], package: Dict[str, Any]) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
     if not bool(package.get("ready_for_publish", False)):
         raise ValueError("derived_publication_readiness_false")
-
     policy = evaluate_project_publication_policy(project, current_package=package)
     if not bool(policy.get("eligible_for_website_publish", False)):
         raise ValueError(f"project_not_publishable:{','.join(policy.get('reasons', []))}")
     frozen_at = _normalize_text(project.get("publication_package_frozen_at"))
-    if not package:
-        raise ValueError("publication_package_not_frozen")
     if not frozen_at:
         raise ValueError("publication_package_missing_freeze_timestamp")
 
@@ -306,11 +409,15 @@ def build_publish_envelope(project_id: str) -> Dict[str, Any]:
     base_variant_id = _normalize_text(website_payload.get("project_id"))
     language = _normalize_text(website_payload.get("language")) or "pt-PT"
     final_variant_id = _normalize_text(website_payload.get("variant_id")) or f"{base_variant_id}:website:{language}:default"
-    publication_id = f"{base_variant_id}:website"
+    transfer = _collect_transfer_assets(_normalize_text(project.get("id")), package, final_variant_id)
+    cover = next(item["manifest"] for item in transfer if item["manifest"]["role"] == "PUBLIC_COVER")
+    website_payload["assets"]["cover"] = f"/api/public/assets/{cover['asset_id']}"
+    website_payload["assets"]["downloadable_files"] = []
+    website_payload["assets"]["private_downloads"] = [item["manifest"] for item in transfer]
 
     envelope = {
         "schema_version": DEFAULT_SCHEMA_VERSION,
-        "publication_id": publication_id,
+        "publication_id": f"{base_variant_id}:website",
         "variant_id": final_variant_id,
         "project_id": _normalize_text(project.get("id")),
         "project_version": frozen_at,
@@ -329,9 +436,17 @@ def build_publish_envelope(project_id: str) -> Dict[str, Any]:
             }
         },
     }
-
     envelope_bytes = json.dumps(envelope, ensure_ascii=False, sort_keys=True).encode("utf-8")
     envelope["checksum"] = hashlib.sha256(envelope_bytes).hexdigest()
+    return envelope, transfer
+
+
+def build_publish_envelope(project_id: str) -> Dict[str, Any]:
+    project = _load_project(project_id)
+    if not project:
+        raise ValueError("project_not_found")
+    package = build_publication_package(project)
+    envelope, _transfer = _build_publish_envelope(project, package)
     return envelope
 
 
@@ -365,7 +480,8 @@ def publish_project_to_website(project_id: str) -> Dict[str, Any]:
         raise ValueError(message)
 
     try:
-        envelope = build_publish_envelope(project_id)
+        package = build_publication_package(project)
+        envelope, transfer_assets = _build_publish_envelope(project, package)
     except ValueError as exc:
         message = str(exc)
         _write_website_operational_state(
@@ -402,6 +518,7 @@ def publish_project_to_website(project_id: str) -> Dict[str, Any]:
     body = json.dumps(envelope, ensure_ascii=False).encode("utf-8")
 
     try:
+        _upload_transfer_assets(target_url, api_key, transfer_assets)
         result = _post_frozen_envelope(target_url, api_key, body)
     except WebsitePublishHTTPError as exc:
         message = f"website_publish_http_error:{exc.status_code}:{exc.details}"
