@@ -45,8 +45,11 @@ export default function SeriesNarrationPanel({ projectId, language, videoData })
   const [busy, setBusy] = useState("")
   const [notice, setNotice] = useState("")
   const [latestPackage, setLatestPackage] = useState(null)
+  const currentScenes = Array.isArray(latestPackage?.scenes) && latestPackage.scenes.length
+    ? latestPackage.scenes
+    : scenes
 
-  const selectedScene = scenes.find((scene) => scene.scene_id === sceneId) || scenes[0] || null
+  const selectedScene = currentScenes.find((scene) => scene.scene_id === sceneId) || currentScenes[0] || null
 
   async function runAction(action, operation, successMessage) {
     setBusy(action)
@@ -135,7 +138,7 @@ export default function SeriesNarrationPanel({ projectId, language, videoData })
     if (result?.result) setLatestPackage(result.result)
   }
 
-  if (!scenes.length) return null
+  if (!currentScenes.length) return null
 
   const currentPackage = latestPackage || videoData
   const narrationStatus = currentPackage?.narration_status || "silent_animatic"
@@ -161,7 +164,7 @@ export default function SeriesNarrationPanel({ projectId, language, videoData })
           }}
           style={fieldStyle}
         >
-          {scenes.map((scene) => (
+          {currentScenes.map((scene) => (
             <option key={scene.scene_id} value={scene.scene_id}>
               Cena {scene.scene_number} — Página {scene.source_page_number}
             </option>
