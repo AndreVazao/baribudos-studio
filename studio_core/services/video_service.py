@@ -374,6 +374,8 @@ def build_series_episode(
     scene_audio_tracks = payload.get("scene_audio_tracks", {})
     if not isinstance(scene_audio_tracks, dict):
         scene_audio_tracks = {}
+    if not isinstance(sequence_items, list):
+        sequence_items = []
     scene_ids = [
         str(item.get("scene_id") or "")
         for item in sequence_items if isinstance(item, dict)
@@ -406,7 +408,7 @@ def build_series_episode(
 
     packaged_tracks: Dict[str, Dict[str, Any]] = {}
     try:
-        if ordered_tracks and not all_scenes_have_audio:
+        if ordered_tracks:
             audio_package_dir = output_dir / "scene-audio"
             audio_package_dir.mkdir(parents=True, exist_ok=True)
             for scene_id, track in ordered_tracks.items():
@@ -431,13 +433,6 @@ def build_series_episode(
                     sequence_frames, combined_audio, file_path, temp_dir, frame_durations
                 )
                 engine = "ffmpeg-slideshow+approved-scene-audio"
-                for scene_id, track in ordered_tracks.items():
-                    packaged_tracks[scene_id] = {
-                        "file_path": str(track["path"]),
-                        "sha256": str(track.get("sha256") or ""),
-                        "duration_seconds": float(track.get("duration_seconds") or 0),
-                        "artifact_id": str(track.get("artifact_id") or ""),
-                    }
             else:
                 _build_silent_slideshow(sequence_frames, file_path, temp_dir, total_duration=6)
                 engine = "ffmpeg-slideshow-silent"
