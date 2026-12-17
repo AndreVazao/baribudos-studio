@@ -225,7 +225,7 @@ class MiniseriesVideoRouteTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as raised:
                 videos.export_video("project-1", {"language": "pt-PT"}, self.principal)
         self.assertEqual(raised.exception.status_code, 409)
-        self.assertIn("ilustrações", str(raised.exception.detail).lower())
+        self.assertIn("ilustração", str(raised.exception.detail).lower())
 
 
 if __name__ == "__main__":
