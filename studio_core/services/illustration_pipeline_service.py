@@ -348,6 +348,11 @@ def update_illustration_frame_status(
 
         next_image_path = str(image_path).strip() if image_path is not None else str(frame.get("image_path", "")).strip()
         next_approved = bool(approved) if approved is not None else bool(frame.get("approved", False))
+        requested_status = str(status).strip() if status is not None else str(frame.get("status", "planned"))
+        if requested_status not in {"planned", "pending_approval", "awaiting_upload", "uploaded_needs_review", "rejected", "approved"}:
+            raise ValueError("Estado de frame inválido.")
+        if not next_approved and requested_status == "approved":
+            requested_status = "pending_approval"
         validation = validate_private_image(next_image_path) if next_approved else {"ok": False, "sha256": ""}
         if next_approved and (not str(approved_by or "").strip() or str(approved_role or "").strip().lower() not in {"owner", "admin", "editor"}):
             raise ValueError("Aprovação editorial autenticada necessária.")
@@ -355,7 +360,7 @@ def update_illustration_frame_status(
             raise ValueError(f"Não é possível aprovar a ilustração: {validation.get('error')}.")
         next_frame = {
             **frame,
-            "status": "approved" if next_approved else (str(status).strip() if status is not None else "pending_approval"),
+            "status": "approved" if next_approved else requested_status,
             "approval_state": "approved" if next_approved else "pending",
             "approved": next_approved,
             "approved_image_sha256": validation.get("sha256", "") if next_approved else "",
