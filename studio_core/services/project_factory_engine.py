@@ -5,10 +5,7 @@ from typing import Any, Dict, List
 from studio_core.services.audiobook_service import build_audiobook
 from studio_core.services.cover_service import build_cover
 from studio_core.services.ebook_service import build_epub
-from studio_core.services.illustration_integration_service import (
-    build_video_frame_sequence,
-    enrich_story_pages_with_illustrations,
-)
+from studio_core.services.illustration_integration_service import enrich_story_pages_with_illustrations
 from studio_core.services.saga_runtime_service import load_saga_runtime
 from studio_core.services.story_generation_engine import generate_canon_story
 from studio_core.services.story_approval_ledger_service import is_project_story_approved
