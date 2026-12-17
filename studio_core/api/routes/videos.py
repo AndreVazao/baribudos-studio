@@ -123,13 +123,11 @@ def revoke_series_voice_consent(
 ) -> dict:
     project = _require_project(project_id, principal)
     try:
-        _story, script = _current_adaptation(project, language)
         reason = str((payload or {}).get("reason") or "").strip()
         if not reason:
             raise HTTPException(status_code=400, detail="voice_consent_revocation_reason_required")
         event = revoke_voice_consent(
             project_id=project_id,
-            story_revision=script["story_revision"],
             language=language,
             consent_record_id=consent_record_id,
             server_actor=principal.user_id,
@@ -253,8 +251,6 @@ def revoke_scene_audio(
 ) -> dict:
     project = _require_project(project_id, principal)
     try:
-        _story, script = _current_adaptation(project, language)
-        _find_scene(script, scene_id)
         artifact_id = str((payload or {}).get("artifact_id") or "").strip()
         reason = str((payload or {}).get("reason") or "").strip()
         if not artifact_id or not reason:
@@ -262,7 +258,6 @@ def revoke_scene_audio(
         event = revoke_series_audio_artifact(
             artifact_id=artifact_id,
             project_id=project_id,
-            story_revision=script["story_revision"],
             language=language,
             scene_id=scene_id,
             server_actor=principal.user_id,
