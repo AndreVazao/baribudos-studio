@@ -325,6 +325,8 @@ def update_illustration_frame_status(
     approved: bool | None = None,
     image_path: str | None = None,
     uploaded_manually: bool | None = None,
+    approved_by: str = "",
+    approved_role: str = "",
 ) -> Dict[str, Any]:
     project = _get_project(project_id)
     if not project:
@@ -355,6 +357,9 @@ def update_illustration_frame_status(
             "approval_state": "approved" if next_approved else "pending",
             "approved": next_approved,
             "approved_image_sha256": validation.get("sha256", "") if next_approved else "",
+            "approved_at": now_iso() if next_approved else "",
+            "approved_by": str(approved_by or "").strip() if next_approved else "",
+            "approved_role": str(approved_role or "").strip() if next_approved else "",
             "image_path": next_image_path,
             "uploaded_manually": bool(uploaded_manually) if uploaded_manually is not None else bool(frame.get("uploaded_manually", False)),
             "updated_at": now_iso(),
