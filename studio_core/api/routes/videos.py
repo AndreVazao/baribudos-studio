@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 
-from studio_core.core.config import APP_CONFIG, resolve_storage_path
+from studio_core.core.config import resolve_storage_path
 from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.auth_principal import AuthenticatedPrincipal, require_roles
@@ -22,6 +22,8 @@ from studio_core.services.series_audio_ledger_service import (
     SeriesAudioLedgerError,
     approve_series_audio_artifact,
     create_series_audio_artifact,
+    record_voice_consent,
+    revoke_voice_consent,
     revoke_series_audio_artifact,
 )
 from studio_core.services.miniseries_package_service import render_miniseries_package
@@ -80,6 +82,66 @@ def _find_scene(script: dict, scene_id: str) -> dict:
     return scene
 
 
+@router.post("/series-audio/{project_id}/{language}/consent",
+             dependencies=[Depends(project_write_lock_path_dependency)])
+def grant_series_voice_consent(
+    project_id: str,
+    language: str,
+    payload: dict,
+    principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin")),
+) -> dict:
+    project = _require_project(project_id, principal)
+    try:
+        _story, script = _current_adaptation(project, language)
+        voice_identity_id = str((payload or {}).get("voice_identity_id") or "").strip()
+        consent_reference = str((payload or {}).get("consent_reference") or "").strip()
+        if not voice_identity_id or not consent_reference:
+            raise HTTPException(status_code=400, detail="voice_identity_id_and_consent_reference_required")
+        event = record_voice_consent(
+            project_id=project_id,
+            story_revision=script["story_revision"],
+            language=language,
+            voice_identity_id=voice_identity_id,
+            consent_reference=consent_reference,
+            server_actor=principal.user_id,
+        )
+        return {"ok": True, "consent": event}
+    except HTTPException:
+        raise
+    except SeriesAudioLedgerError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/series-audio/{project_id}/{language}/consent/{consent_record_id}/revoke",
+             dependencies=[Depends(project_write_lock_path_dependency)])
+def revoke_series_voice_consent(
+    project_id: str,
+    language: str,
+    consent_record_id: str,
+    payload: dict,
+    principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin")),
+) -> dict:
+    project = _require_project(project_id, principal)
+    try:
+        _story, script = _current_adaptation(project, language)
+        reason = str((payload or {}).get("reason") or "").strip()
+        if not reason:
+            raise HTTPException(status_code=400, detail="voice_consent_revocation_reason_required")
+        event = revoke_voice_consent(
+            project_id=project_id,
+            story_revision=script["story_revision"],
+            language=language,
+            consent_record_id=consent_record_id,
+            server_actor=principal.user_id,
+            reason=reason,
+        )
+        return {"ok": True, "revocation": event}
+    except HTTPException:
+        raise
+    except SeriesAudioLedgerError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.post("/series-audio/{project_id}/{language}/{scene_id}/upload",
              dependencies=[Depends(project_write_lock_path_dependency)])
 async def upload_scene_audio(
@@ -87,6 +149,8 @@ async def upload_scene_audio(
     language: str,
     scene_id: str,
     file: UploadFile,
+    voice_identity_id: str,
+    consent_record_id: str,
     principal: AuthenticatedPrincipal = Depends(require_roles("owner", "admin", "editor")),
 ) -> dict:
     project = _require_project(project_id, principal)
@@ -120,6 +184,8 @@ async def upload_scene_audio(
             script_sha256=script["script_sha256"],
             scene=scene,
             relative_path=relative_path,
+            voice_identity_id=voice_identity_id,
+            consent_record_id=consent_record_id,
             server_actor=principal.user_id,
             actor_role=principal.role,
         )
