@@ -444,7 +444,7 @@ def build_series_episode(
 
     narration_status = (
         "approved_all_scenes" if all_scenes_have_audio
-        else ("partial" if ordered_tracks else "not_approved")
+        else ("partial" if ordered_tracks else "silent_animatic")
     )
     return {
         "id": str(uuid4()),
