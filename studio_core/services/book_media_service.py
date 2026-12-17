@@ -74,6 +74,8 @@ def approved_cover(project: Dict[str, Any]) -> Dict[str, Any]:
     approval = _safe_dict(cover.get("editorial_approval"))
     if approval.get("status") != "approved":
         return {"ok": False, "path": path, "error": "cover_not_editorially_approved"}
+    if not str(approval.get("approved_by") or "").strip() or str(approval.get("approved_role") or "").strip().lower() not in {"owner", "admin", "editor"}:
+        return {"ok": False, "path": path, "error": "cover_approval_provenance_missing"}
     validation = validate_private_image(path)
     if not validation["ok"]:
         return validation
