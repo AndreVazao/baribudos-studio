@@ -37,12 +37,13 @@ def setup_pipeline(project_id: str, payload: dict | None = None, _principal=Depe
 
 
 @router.post("/{project_id}/frame/{frame_id}")
-def update_frame(project_id: str, frame_id: str, payload: dict | None = None, _principal=Depends(require_project_path_access)) -> dict:
+def update_frame(project_id: str, frame_id: str, payload: dict | None = None, principal=Depends(require_project_path_access)) -> dict:
     body = payload or {}
     try:
         return update_illustration_frame_status(
             project_id, frame_id, status=body.get("status"), approved=body.get("approved"),
             image_path=body.get("image_path"), uploaded_manually=body.get("uploaded_manually"),
+            approved_by=getattr(principal, "user_id", ""), approved_role=getattr(principal, "role", ""),
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
