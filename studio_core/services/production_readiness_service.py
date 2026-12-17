@@ -97,7 +97,7 @@ def build_production_readiness(project: Dict[str, Any]) -> Dict[str, Any]:
         {"key": "headline", "label": "Website headline", "ok": bool(_text(marketing.get("teaser_headline")))},
         {"key": "subtitle", "label": "Website subtitle", "ok": bool(_text(marketing.get("teaser_subtitle")))},
         {"key": "cta", "label": "Website CTA", "ok": bool(_text(marketing.get("teaser_cta_label")))},
-        {"key": "cover", "label": "Website cover", "ok": bool(_text(marketing.get("teaser_cover_url")) or _text(project.get("cover_image")))},
+        {"key": "cover", "label": "Website cover approved and physically present", "ok": bool(cover_validation.get("ok")), "reason": cover_validation.get("error", "")},
         {"key": "gallery", "label": "Website gallery", "ok": len(_safe_list(marketing.get("teaser_gallery"))) > 0},
         {"key": "public-state", "label": "Public state prepared", "ok": _text(marketing.get("public_state")) in {"teaser_ready", "prelaunch_public", "launch_ready", "published"}},
     ]
@@ -123,7 +123,7 @@ def build_production_readiness(project: Dict[str, Any]) -> Dict[str, Any]:
     audiobook_checks = [
         {"key": "story", "label": "Story text exists", "ok": bool(story_text)},
         {"key": "commercial-copy", "label": "Commercial copy exists", "ok": bool(_text(marketing.get("teaser_excerpt")) or _text(marketing.get("teaser_subtitle")))},
-        {"key": "cover-ready", "label": "Cover ready", "ok": bool(_text(marketing.get("teaser_cover_url")) or _text(project.get("cover_image")))},
+        {"key": "cover-ready", "label": "Approved cover ready", "ok": bool(cover_validation.get("ok")), "reason": cover_validation.get("error", "")},
     ]
 
     sections = {
