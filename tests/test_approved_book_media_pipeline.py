@@ -208,7 +208,8 @@ class ApprovedBookMediaPipelineTests(unittest.TestCase):
         with patch.object(illustration_pipeline_service, "_get_project", return_value=project):
             with self.assertRaisesRegex(ValueError, "image_decode_failed"):
                 illustration_pipeline_service.update_illustration_frame_status(
-                    "corrupt-project", "corrupt-frame", approved=True
+                    "corrupt-project", "corrupt-frame", approved=True,
+                    approved_by="editor-test", approved_role="editor",
                 )
 
 
