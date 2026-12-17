@@ -140,18 +140,26 @@ class ProjectFactoryVideoSequenceTests(unittest.TestCase):
         self.assertNotIn("audio_path", captured["payload"])
         self.assertEqual(result["video"]["pt-PT"]["frames_used"], 2)
 
-    def test_direct_video_export_route_passes_approved_storyboard_frames(self) -> None:
-        frames = [
-            {"index": 1, "image_path": "/tmp/route-frame-1.png"},
-            {"index": 2, "image_path": "/tmp/route-frame-2.png"},
-        ]
+    def test_direct_video_export_route_passes_page_bound_approved_illustrations(self) -> None:
         project = {
             "id": "project-route",
             "title": "Route",
             "language": "pt-PT",
-            "editorial_status": "approved",
+            "story_revisions": {
+                "pt-PT": {
+                    "revision_id": "story-rev-route",
+                    "content_sha256": "a" * 64,
+                }
+            },
             "language_variants": {
-                "pt-PT": {"title": "Route", "language": "pt-PT"}
+                "pt-PT": {
+                    "title": "Route",
+                    "language": "pt-PT",
+                    "pages": [
+                        {"pageNumber": 1, "text": "Texto literal da primeira página."},
+                        {"pageNumber": 2, "text": "Texto literal da segunda página."},
+                    ],
+                }
             },
             "outputs": {
                 "audiobook": {
@@ -160,28 +168,68 @@ class ProjectFactoryVideoSequenceTests(unittest.TestCase):
                 "covers": {"file_path": "/tmp/route-cover.png"},
             },
         }
+        enriched_story = {
+            **project["language_variants"]["pt-PT"],
+            "pages": [
+                {
+                    "pageNumber": 1,
+                    "text": "Texto literal da primeira página.",
+                    "has_illustration": True,
+                    "illustration_path": "/tmp/route-frame-1.png",
+                    "illustration_frame_id": "route-frame-1",
+                },
+                {
+                    "pageNumber": 2,
+                    "text": "Texto literal da segunda página.",
+                    "has_illustration": True,
+                    "illustration_path": "/tmp/route-frame-2.png",
+                    "illustration_frame_id": "route-frame-2",
+                },
+            ],
+        }
         captured = {}
 
         def fake_build_series_episode(story, payload):
             captured["payload"] = payload
-            return {"type": "video", "file_path": "/tmp/route-episode.mp4", "frames_used": len(payload["sequence_frames"])}
+            return {
+                "type": "video",
+                "file_path": "/tmp/route-episode.mp4",
+                "frames_used": len(payload["sequence_frames"]),
+            }
 
-        with patch.object(videos, "_get_project", return_value=project), patch.object(
-            videos,
-            "build_video_frame_sequence",
-            return_value={"frames": frames},
-        ), patch.object(
-            videos,
-            "build_series_episode",
-            side_effect=fake_build_series_episode,
-        ), patch.object(videos, "is_project_story_approved", return_value=True), patch.object(videos, "update_json_item"):
-            result = videos.export_video("project-route", {"language": "pt-PT"}, AuthenticatedPrincipal(user_id="test-owner", name="Test Owner", role="owner"))
+        with (
+            patch.object(videos, "_get_project", return_value=project),
+            patch.object(videos, "require_project_access"),
+            patch.object(videos, "approved_page_illustrations", return_value=(enriched_story, {"ok": True})),
+            patch.object(videos, "resolve_approved_series_audio", return_value=None),
+            patch.object(videos, "build_series_episode", side_effect=fake_build_series_episode),
+            patch.object(videos, "is_project_story_approved", return_value=True),
+            patch.object(videos, "update_json_item"),
+        ):
+            result = videos.export_video(
+                "project-route",
+                {"language": "pt-PT"},
+                AuthenticatedPrincipal(user_id="test-owner", name="Test Owner", role="owner"),
+            )
 
         self.assertTrue(result["ok"])
-        self.assertEqual(captured["payload"]["sequence_frames"], frames)
+        self.assertEqual(
+            [frame["page_number"] for frame in captured["payload"]["sequence_frames"]],
+            [1, 2],
+        )
+        self.assertEqual(
+            [frame["image_path"] for frame in captured["payload"]["sequence_frames"]],
+            ["/tmp/route-frame-1.png", "/tmp/route-frame-2.png"],
+        )
         self.assertEqual(captured["payload"]["series_audio_path"], "")
         self.assertNotIn("audio_path", captured["payload"])
         self.assertEqual(result["result"]["frames_used"], 2)
+        self.assertEqual(
+            [scene["narration_text"] for scene in result["result"]["scenes"]],
+            ["Texto literal da primeira página.", "Texto literal da segunda página."],
+        )
+        self.assertEqual(result["result"]["artifact_kind"], "animatic")
+        self.assertFalse(result["result"]["finalizable"])
 
 
 if __name__ == "__main__":
