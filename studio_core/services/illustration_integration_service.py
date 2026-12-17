@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from studio_core.services.illustration_asset_service import build_storyboard_manifest, list_approved_frames
+from studio_core.services.book_media_service import approved_page_illustrations
 
 
 def _safe_dict(value: Any) -> Dict[str, Any]:
@@ -14,60 +15,31 @@ def _safe_list(value: Any) -> List[Any]:
 
 
 def build_page_illustration_map(project: Dict[str, Any], language: str = "") -> Dict[int, Dict[str, Any]]:
-    approved_frames = list_approved_frames(project)
+    story_variants = _safe_dict(project.get("language_variants"))
+    story = _safe_dict(story_variants.get(language)) if language else {}
+    if not story:
+        story = _safe_dict(project.get("story"))
+    _enriched, _status = approved_page_illustrations(project, story, language)
     result: Dict[int, Dict[str, Any]] = {}
-
-    for frame in approved_frames:
-        page_number = int(_safe_dict(frame).get("page_number", 0) or 0)
-        if page_number <= 0:
+    pipeline = _safe_dict(project.get("illustration_pipeline"))
+    for raw_frame in _safe_list(pipeline.get("frames")):
+        frame = _safe_dict(raw_frame)
+        if frame.get("approved") is not True or frame.get("status") != "approved" or frame.get("frame_type") != "book_page":
             continue
-
-        frame_type = str(_safe_dict(frame).get("frame_type", "")).strip()
-
-        current = result.get(page_number)
-        if current is None:
-            result[page_number] = frame
+        try:
+            page_number = int(frame.get("page_number") or 0)
+        except (TypeError, ValueError):
             continue
-
-        current_type = str(_safe_dict(current).get("frame_type", "")).strip()
-
-        priority = {
-            "book_page": 4,
-            "marketing": 3,
-            "storyboard": 2,
-            "animatic": 1,
-        }
-
-        if priority.get(frame_type, 0) > priority.get(current_type, 0):
+        if page_number > 0 and page_number not in result:
             result[page_number] = frame
-
     return result
 
 
 def enrich_story_pages_with_illustrations(project: Dict[str, Any], story: Dict[str, Any]) -> Dict[str, Any]:
-    story = _safe_dict(story)
-    pages = _safe_list(story.get("pages", []))
-    illustration_map = build_page_illustration_map(project, str(story.get("language", "")).strip())
-
-    enriched_pages = []
-    for raw_page in pages:
-        page = _safe_dict(raw_page)
-        page_number = int(page.get("pageNumber", 0) or 0)
-        frame = _safe_dict(illustration_map.get(page_number, {}))
-
-        enriched_pages.append({
-            **page,
-            "illustration_path": str(frame.get("image_path", "")).strip(),
-            "illustration_frame_id": str(frame.get("id", "")).strip(),
-            "illustration_frame_type": str(frame.get("frame_type", "")).strip(),
-            "has_illustration": bool(str(frame.get("image_path", "")).strip()),
-        })
-
-    return {
-        **story,
-        "pages": enriched_pages,
-    }
-
+    enriched, _status = approved_page_illustrations(
+        project, _safe_dict(story), str(_safe_dict(story).get("language") or project.get("language") or "")
+    )
+    return enriched
 
 def build_video_frame_sequence(project: Dict[str, Any]) -> Dict[str, Any]:
     manifest = build_storyboard_manifest(project)
