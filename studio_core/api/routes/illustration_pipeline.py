@@ -37,7 +37,13 @@ def setup_pipeline(project_id: str, payload: dict | None = None, _principal=Depe
 
 
 @router.post("/{project_id}/frame/{frame_id}")
-def update_frame(project_id: str, frame_id: str, payload: dict | None = None, principal=Depends(require_project_path_access)) -> dict:
+def update_frame(
+    project_id: str,
+    frame_id: str,
+    payload: dict | None = None,
+    principal=Depends(require_roles("owner", "admin", "editor")),
+    _project_access=Depends(require_project_path_access),
+) -> dict:
     body = payload or {}
     try:
         return update_illustration_frame_status(
