@@ -177,8 +177,8 @@ class SeriesSceneAudioApprovalTests(unittest.TestCase):
             actor_role="editor",
         )
         wrong_scene = dict(self.script["scenes"][0])
-        wrong_scene["illustration"] = {**wrong_scene["illustration"], "frame_id": "another-frame"}
-        with self.assertRaisesRegex(ledger.SeriesAudioLedgerError, "illustration_frame_id_binding_mismatch"):
+        wrong_scene["scene_id"] = "scene-from-another-page"
+        with self.assertRaisesRegex(ledger.SeriesAudioLedgerError, "scene_id_binding_mismatch"):
             ledger.approve_series_audio_artifact(
                 artifact_id=artifact["artifact_id"],
                 project_id="project-1",
@@ -186,6 +186,19 @@ class SeriesSceneAudioApprovalTests(unittest.TestCase):
                 language="pt-PT",
                 script_sha256=self.script["script_sha256"],
                 scene=wrong_scene,
+                reviewer_id="editor-2",
+                reviewer_role="editor",
+            )
+        wrong_illustration = dict(self.script["scenes"][0])
+        wrong_illustration["illustration"] = {**wrong_illustration["illustration"], "frame_id": "another-frame"}
+        with self.assertRaisesRegex(ledger.SeriesAudioLedgerError, "illustration_frame_id_binding_mismatch"):
+            ledger.approve_series_audio_artifact(
+                artifact_id=artifact["artifact_id"],
+                project_id="project-1",
+                story_revision="story-rev-1",
+                language="pt-PT",
+                script_sha256=self.script["script_sha256"],
+                scene=wrong_illustration,
                 reviewer_id="editor-2",
                 reviewer_role="editor",
             )
