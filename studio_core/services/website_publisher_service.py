@@ -312,6 +312,12 @@ def _collect_transfer_assets(project_id: str, package: Dict[str, Any]) -> List[D
             raise ValueError("website_cover_mime_unsupported")
         if kind == "epub":
             mime = "application/epub+zip"
+        if kind == "audiobook" and mime != "audio/mpeg":
+            raise ValueError("website_audiobook_mime_unsupported")
+        if kind == "video" and mime != "video/mp4":
+            raise ValueError("website_video_mime_unsupported")
+        if len(content) > 100 * 1024 * 1024:
+            raise ValueError("website_asset_exceeds_receiver_limit")
         if not mime:
             raise ValueError(f"website_asset_mime_unknown:{role}:{language}")
         asset_id = hashlib.sha256(f"{project_id}|{role}|{language}|{digest}".encode("utf-8")).hexdigest()
@@ -337,6 +343,15 @@ def _collect_transfer_assets(project_id: str, package: Dict[str, Any]) -> List[D
         row = _safe_dict(item)
         if row.get("ok"):
             add_asset(row.get("path"), "epub", "PAID_EBOOK", str(language))
+
+    for group, kind, role in (
+        ("audiobook", "audiobook", "PAID_AUDIOBOOK"),
+        ("video", "video", "PAID_VIDEO"),
+    ):
+        for language, item in sorted(_safe_dict(validation.get(group)).items()):
+            row = _safe_dict(item)
+            if row.get("ok"):
+                add_asset(row.get("path"), kind, role, str(language))
     return transfer
 
 
