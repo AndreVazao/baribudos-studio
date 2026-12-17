@@ -406,10 +406,11 @@ def build_series_episode(
     if not _has_ffmpeg():
         raise RuntimeError("FFmpeg não está instalado. Não é possível gerar vídeo real.")
 
+    package_id = str(uuid4())
     packaged_tracks: Dict[str, Dict[str, Any]] = {}
     try:
         if ordered_tracks:
-            audio_package_dir = output_dir / "scene-audio"
+            audio_package_dir = output_dir / "scene-audio" / package_id
             audio_package_dir.mkdir(parents=True, exist_ok=True)
             for scene_id, track in ordered_tracks.items():
                 source = Path(str(track["path"]))
@@ -447,7 +448,7 @@ def build_series_episode(
         else ("partial" if ordered_tracks else "silent_animatic")
     )
     return {
-        "id": str(uuid4()),
+        "id": package_id,
         "type": "video",
         "format": "mp4",
         "language": language,
