@@ -430,6 +430,8 @@ def approve_series_audio_artifact(
         str(artifact.get("voice_identity_id") or ""),
         str(artifact.get("consent_record_id") or ""),
     )
+    if str(artifact.get("server_actor") or "") == reviewer_id:
+        raise SeriesAudioLedgerError("series_audio_self_approval_not_allowed")
     if any(item.get("event_type") == "series_audio_revoked" and item.get("artifact_id") == artifact_id for item in events):
         raise SeriesAudioLedgerError("series_audio_artifact_revoked")
     approval = {
