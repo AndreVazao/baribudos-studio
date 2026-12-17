@@ -22,11 +22,9 @@ from studio_core.services.series_audio_ledger_service import (
     SeriesAudioLedgerError,
     approve_series_audio_artifact,
     create_series_audio_artifact,
-    read_ledger_events,
-    resolve_approved_scene_audio,
     revoke_series_audio_artifact,
 )
-from studio_core.services.video_service import build_series_episode
+from studio_core.services.miniseries_package_service import render_miniseries_package
 from studio_core.services.project_write_lock_service import project_write_lock_path_dependency
 
 router = APIRouter(prefix="/videos", tags=["videos"])
@@ -221,51 +219,16 @@ def export_video(
     try:
         language = str(payload.get("language", project.get("language", "pt-PT"))).strip()
         story, adaptation_script = _current_adaptation(project, language)
-        audio_state = resolve_approved_scene_audio(project_id, language, adaptation_script)
-        sequence_frames = [
-            {
-                "index": scene["scene_number"],
-                "frame_id": scene["illustration"]["frame_id"],
-                "page_number": scene["source_page_number"],
-                "image_path": scene["illustration"]["image_path"],
-                "scene_id": scene["scene_id"],
-            }
-            for scene in adaptation_script["scenes"]
-        ]
         outputs = project.get("outputs", {}) or {}
         cover_output = (outputs.get("covers", {}) or {})
-        result = build_series_episode(
-            {**story, "language": language},
-            {
-                "project_id": project_id,
-                "project_title": project.get("title", "Projeto"),
-                "language": language,
-                "cover_path": cover_output.get("file_path") or project.get("cover_image", ""),
-                "scene_audio_tracks": audio_state["tracks"],
-                "sequence_frames": sequence_frames,
-            },
+        result = render_miniseries_package(
+            project,
+            story,
+            language,
+            adaptation_script,
+            project_title=project.get("title", "Projeto"),
+            cover_path=cover_output.get("file_path") or project.get("cover_image", ""),
         )
-        result["adaptation_script"] = adaptation_script
-        result["scenes"] = [
-            {
-                "scene_id": scene["scene_id"],
-                "scene_number": scene["scene_number"],
-                "source_page_number": scene["source_page_number"],
-                "narration_text": scene["narration_text"],
-                "illustration_frame_id": scene["illustration"]["frame_id"],
-                "audio_status": "approved" if scene["scene_id"] in audio_state["tracks"] else "not_approved",
-                "audio_artifact_id": audio_state["tracks"].get(scene["scene_id"], {}).get("artifact_id"),
-            }
-            for scene in adaptation_script["scenes"]
-        ]
-        result["audio_approval"] = audio_state
-        result["audio_included"] = bool(audio_state["tracks"])
-        result["narration_status"] = audio_state["narration_status"]
-        result["status"] = "animatic_only"
-        result["artifact_kind"] = "animatic"
-        result["production_status"] = "animatic_only"
-        result["finalizable"] = False
-        result["blocked_reason"] = "real_character_animation_pipeline_not_implemented"
 
         update_json_item(
             PROJECTS_FILE,
