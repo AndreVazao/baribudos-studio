@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from PIL import Image
 
 from studio_core.api.routes import videos
 from studio_core.services.auth_principal import AuthenticatedPrincipal
@@ -14,6 +17,21 @@ from studio_core.services.miniseries_adaptation_service import (
 
 
 class MiniseriesAdaptationServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.storage_patch = patch('studio_core.services.book_media_service.APP_CONFIG.storage_root', self.root)
+        self.storage_patch.start()
+        self.images = []
+        for name in ("page-1.png", "page-2.png"):
+            path = self.root / name
+            Image.new("RGB", (16, 16), (20, 80, 120)).save(path, format="PNG")
+            self.images.append(str(path))
+
+    def tearDown(self):
+        self.storage_patch.stop()
+        self.temp.cleanup()
+
     def _project(self):
         return {
             "id": "project-1",
@@ -41,13 +59,13 @@ class MiniseriesAdaptationServiceTests(unittest.TestCase):
             {
                 **story["pages"][0],
                 "has_illustration": True,
-                "illustration_path": "/private/page-1.png",
+                "illustration_path": self.images[0],
                 "illustration_frame_id": "frame-1",
             },
             {
                 **story["pages"][1],
                 "has_illustration": True,
-                "illustration_path": "/private/page-2.png",
+                "illustration_path": self.images[1],
                 "illustration_frame_id": "frame-2",
             },
         ]
@@ -67,12 +85,13 @@ class MiniseriesAdaptationServiceTests(unittest.TestCase):
         )
         self.assertEqual(
             [scene["illustration"]["image_path"] for scene in script["scenes"]],
-            ["/private/page-1.png", "/private/page-2.png"],
+            self.images,
         )
         self.assertEqual(
             [scene["source_page_number"] for scene in script["scenes"]],
             [1, 2],
         )
+        self.assertTrue(all(len(scene["illustration"]["sha256"]) == 64 for scene in script["scenes"]))
         self.assertEqual(script["narration_policy"], "exact_approved_page_text_only")
 
     def test_template_source_blocked_even_if_story_text_is_present(self):
@@ -96,9 +115,31 @@ class MiniseriesAdaptationServiceTests(unittest.TestCase):
                 enriched_story=enriched,
             )
 
+    def test_corrupt_illustration_is_rejected(self):
+        corrupt = self.root / "corrupt.png"
+        corrupt.write_bytes(b"not an image")
+        enriched = self._enriched()
+        enriched["pages"][0]["illustration_path"] = str(corrupt)
+        with self.assertRaisesRegex(MiniseriesAdaptationError, "approved_page_illustration_invalid:1"):
+            build_miniseries_script(
+                self._project(),
+                self._story(),
+                language="pt-PT",
+                enriched_story=enriched,
+            )
+
 
 class MiniseriesVideoRouteTests(unittest.TestCase):
     def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.storage_patch = patch('studio_core.services.book_media_service.APP_CONFIG.storage_root', self.root)
+        self.storage_patch.start()
+        self.images = []
+        for name in ("one.png", "two.png"):
+            path = self.root / name
+            Image.new("RGB", (16, 16), (20, 80, 120)).save(path, format="PNG")
+            self.images.append(str(path))
         self.project = {
             "id": "project-1",
             "title": "História aprovada",
@@ -127,6 +168,10 @@ class MiniseriesVideoRouteTests(unittest.TestCase):
             role="editor",
         )
 
+    def tearDown(self):
+        self.storage_patch.stop()
+        self.temp.cleanup()
+
     def test_approved_story_exports_page_bound_silent_animatic(self):
         enriched = {
             **self.project["language_variants"]["pt-PT"],
@@ -135,25 +180,31 @@ class MiniseriesVideoRouteTests(unittest.TestCase):
                     "pageNumber": 1,
                     "text": "Texto literal da página um.",
                     "has_illustration": True,
-                    "illustration_path": "/private/one.png",
+                    "illustration_path": self.images[0],
                     "illustration_frame_id": "frame-one",
                 },
                 {
                     "pageNumber": 2,
                     "text": "Texto literal da página dois.",
                     "has_illustration": True,
-                    "illustration_path": "/private/two.png",
+                    "illustration_path": self.images[1],
                     "illustration_frame_id": "frame-two",
                 },
             ],
         }
         captured = {}
 
-        def fake_build(_story, payload):
-            captured["payload"] = payload
+        def fake_package(project, story, language, script, **kwargs):
+            captured["script"] = script
             return {
                 "file_path": "/private/animatic.mp4",
-                "frames_used": len(payload["sequence_frames"]),
+                "frames_used": len(script["scenes"]),
+                "scenes": [
+                    {"scene_id": scene["scene_id"], "narration_text": scene["narration_text"]}
+                    for scene in script["scenes"]
+                ],
+                "narration_status": "silent_animatic",
+                "audio_included": False,
                 "status": "animatic_only",
                 "artifact_kind": "animatic",
                 "production_status": "animatic_only",
@@ -165,23 +216,14 @@ class MiniseriesVideoRouteTests(unittest.TestCase):
             patch.object(videos, "require_project_access"),
             patch.object(videos, "is_project_story_approved", return_value=True),
             patch.object(videos, "approved_page_illustrations", return_value=(enriched, {"ok": True})),
-            patch.object(videos, "resolve_approved_series_audio", return_value=None),
-            patch.object(videos, "build_series_episode", side_effect=fake_build),
+            patch.object(videos, "render_miniseries_package", side_effect=fake_package),
             patch.object(videos, "update_json_item"),
         ):
             response = videos.export_video("project-1", {"language": "pt-PT"}, self.principal)
 
         result = response["result"]
         self.assertEqual(
-            [item["page_number"] for item in captured["payload"]["sequence_frames"]],
-            [1, 2],
-        )
-        self.assertEqual(
-            [item["image_path"] for item in captured["payload"]["sequence_frames"]],
-            ["/private/one.png", "/private/two.png"],
-        )
-        self.assertEqual(
-            [scene["narration_text"] for scene in result["scenes"]],
+            [scene["narration_text"] for scene in captured["script"]["scenes"]],
             ["Texto literal da página um.", "Texto literal da página dois."],
         )
         self.assertEqual(result["narration_status"], "silent_animatic")
@@ -225,7 +267,10 @@ class MiniseriesVideoRouteTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as raised:
                 videos.export_video("project-1", {"language": "pt-PT"}, self.principal)
         self.assertEqual(raised.exception.status_code, 409)
-        self.assertIn("ilustração", str(raised.exception.detail).lower())
+        self.assertIsInstance(raised.exception.detail, dict)
+        self.assertEqual(raised.exception.detail["message"], "Ilustrações aprovadas obrigatórias.")
+        missing = raised.exception.detail["illustrations"]["missing"]
+        self.assertEqual(missing, [{"page_number": 2, "reason": "illustration_missing_or_ambiguous"}])
 
 
 if __name__ == "__main__":

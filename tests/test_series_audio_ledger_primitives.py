@@ -3,6 +3,9 @@ from __future__ import annotations
 import hashlib
 import tempfile
 import unittest
+import wave
+import struct
+import shutil
 from pathlib import Path
 from unittest.mock import patch
 
@@ -61,16 +64,21 @@ class SeriesAudioLedgerPrimitiveTests(unittest.TestCase):
             with self.assertRaisesRegex(ledger.SeriesAudioLedgerError, "project_id_required"):
                 ledger.append_ledger_event({**self.event, "project_id": ""})
 
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg toolchain unavailable')
     def test_artifact_checksum_verification(self) -> None:
         p1, p2 = self._patch_storage()
         with p1, p2:
             file_path = self.root / "exports" / "audio" / "series.wav"
             file_path.parent.mkdir(parents=True)
-            file_path.write_bytes(b"test audio bytes")
+            with wave.open(str(file_path), "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(8000)
+                audio.writeframes(struct.pack("<h", 1000) * 8000)
             checksum = hashlib.sha256(file_path.read_bytes()).hexdigest()
             verified = ledger.verify_approved_audio_artifact("exports/audio/series.wav", checksum)
             self.assertEqual(verified, file_path.resolve())
-            with self.assertRaisesRegex(ledger.SeriesAudioLedgerError, "checksum_mismatch"):
+            with self.assertRaisesRegex(ledger.SeriesAudioLedgerError, "series_audio_checksum_mismatch"):
                 ledger.verify_approved_audio_artifact("exports/audio/series.wav", "0" * 64)
 
     def test_symlinked_audio_artifact_rejected(self) -> None:

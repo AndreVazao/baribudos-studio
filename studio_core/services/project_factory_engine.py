@@ -5,15 +5,12 @@ from typing import Any, Dict, List
 from studio_core.services.audiobook_service import build_audiobook
 from studio_core.services.cover_service import build_cover
 from studio_core.services.ebook_service import build_epub
-from studio_core.services.illustration_integration_service import (
-    build_video_frame_sequence,
-    enrich_story_pages_with_illustrations,
-)
+from studio_core.services.illustration_integration_service import enrich_story_pages_with_illustrations
 from studio_core.services.saga_runtime_service import load_saga_runtime
 from studio_core.services.story_generation_engine import generate_canon_story
 from studio_core.services.story_approval_ledger_service import is_project_story_approved
 from studio_core.services.story_service import generate_volume_guide
-from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
+from studio_core.services.miniseries_package_service import prepare_miniseries_adaptation, render_miniseries_package
 from studio_core.services.book_media_service import approved_cover, approved_page_illustrations
 
 
@@ -157,36 +154,22 @@ def _build_video_outputs(
     cover_output: Dict[str, Any] | None,
 ) -> Dict[str, Any]:
     outputs: Dict[str, Any] = {}
-    project_id = str(project.get("id", "")).strip()
     project_title = str(project.get("title", "Projeto")).strip() or "Projeto"
-    cover_path = (cover_output or {}).get("file_path") or project.get("cover_image") or ""
-
-    video_sequence = build_video_frame_sequence(project)
-    approved_frames = _safe_dict(video_sequence).get("frames", [])
+    cover_path = str((cover_output or {}).get("file_path") or project.get("cover_image") or "")
 
     for language, story in story_variants.items():
-        series_audio_path = resolve_approved_series_audio(project, language) or ""
-
-        if isinstance(approved_frames, list) and approved_frames:
-            hero_image = str(_safe_dict(approved_frames[0]).get("image_path", "")).strip() or cover_path
-        else:
-            hero_image = cover_path
-
-        outputs[language] = build_series_episode(
+        adaptation_script = prepare_miniseries_adaptation(project, story, language)
+        outputs[language] = render_miniseries_package(
+            project,
             story,
-            {
-                "project_id": project_id,
-                "project_title": project_title,
-                "language": language,
-                "cover_path": hero_image,
-                "series_audio_path": series_audio_path,
-                "sequence_frames": approved_frames,
-            },
+            language,
+            adaptation_script,
+            project_title=project_title,
+            cover_path=cover_path,
         )
-        outputs[language]["storyboard_frames_count"] = len(approved_frames) if isinstance(approved_frames, list) else 0
+        outputs[language]["storyboard_frames_count"] = len(adaptation_script.get("scenes", []))
 
     return outputs
-
 
 def _build_language_variants(story_variants: Dict[str, Dict[str, Any]], project_title: str, project: Dict[str, Any]) -> Dict[str, Any]:
     return {

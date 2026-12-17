@@ -18,7 +18,6 @@ from studio_core.core.storage import append_json_item, read_json, update_json_it
 from studio_core.services.audiobook_service import build_audiobook
 from studio_core.services.ebook_service import build_epub
 from studio_core.services.book_media_service import approved_cover, approved_page_illustrations
-from studio_core.services.illustration_integration_service import build_video_frame_sequence
 from studio_core.services.ip_runtime_service import load_ip_runtime
 from studio_core.services.project_factory_engine import run_project_factory_engine
 from studio_core.services.saga_runtime_service import load_saga_runtime
@@ -37,7 +36,7 @@ from studio_core.services.production_transaction_journal_service import (
     update_journal,
     write_journal,
 )
-from studio_core.services.video_service import build_series_episode, resolve_approved_series_audio
+from studio_core.services.miniseries_package_service import prepare_miniseries_adaptation, render_miniseries_package
 
 PROJECTS_FILE = "data/projects.json"
 PRODUCTION_RUNS_FILE = "data/production_runs.json"
@@ -323,19 +322,15 @@ def _run_manual_outputs(
     if bool(payload.get("createSeries", False)):
         _append_log(logs, "A gerar vídeo/série.")
         video_outputs: Dict[str, Any] = {}
-        sequence_frames = _safe_list(build_video_frame_sequence(project).get("frames", []))
         for language, story in story_variants.items():
-            series_audio_path = resolve_approved_series_audio(project, language) or ""
-            video_outputs[language] = build_series_episode(
+            adaptation_script = prepare_miniseries_adaptation(project, story, language)
+            video_outputs[language] = render_miniseries_package(
+                project,
                 story,
-                {
-                    "project_id": project_id,
-                    "project_title": project_title,
-                    "language": language,
-                    "cover_path": (cover_output or {}).get("file_path") or project.get("cover_image", ""),
-                    "series_audio_path": series_audio_path,
-                    "sequence_frames": sequence_frames,
-                },
+                language,
+                adaptation_script,
+                project_title=project_title,
+                cover_path=(cover_output or {}).get("file_path") or project.get("cover_image", ""),
             )
         result["video"] = video_outputs
         _append_log(logs, "Vídeo/série gerado.")

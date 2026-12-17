@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { fetchProjectMediaBlob } from "../api.js"
 import { safeExternalMediaUrl } from "../utils/media.js"
+import SeriesNarrationPanel from "./SeriesNarrationPanel.jsx"
 
 function Card({ title, children }) {
   return (
@@ -99,7 +100,12 @@ export default function OutputsPanel({ projects }) {
             <ImagePreview label="Badge etária" path={latestBadge} projectId={project.id} />
             {Object.entries(epub).map(([lang, data]) => <FileLink key={`epub-${project.id}-${lang}`} label={`EPUB (${lang})`} path={data?.file_path} projectId={project.id} />)}
             {Object.entries(audiobook).map(([lang, data]) => <FileLink key={`audio-${project.id}-${lang}`} label={`Audiobook (${lang})`} path={data?.file_path} projectId={project.id} />)}
-            {Object.entries(video).map(([lang, data]) => <FileLink key={`video-${project.id}-${lang}`} label={`Vídeo (${lang})`} path={data?.file_path} projectId={project.id} />)}
+            {Object.entries(video).map(([lang, data]) => (
+              <div key={`video-${project.id}-${lang}`} style={{ display: "grid", gap: 10 }}>
+                <FileLink label={`Vídeo / animatic (${lang})`} path={data?.file_path} projectId={project.id} />
+                <SeriesNarrationPanel projectId={project.id} language={lang} videoData={data} />
+              </div>
+            ))}
           </div>
         )
       })}

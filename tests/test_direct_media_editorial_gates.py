@@ -47,12 +47,12 @@ class DirectMediaEditorialGateTests(unittest.TestCase):
 
     def test_direct_miniseries_export_rejects_unapproved_story(self) -> None:
         with patch.object(videos, "_get_project", return_value=self.project), patch.object(
-            videos, "build_series_episode"
-        ) as build:
+            videos, "render_miniseries_package"
+        ) as package_builder:
             with self.assertRaises(HTTPException) as raised:
                 videos.export_video("project-draft", {"language": "pt-PT"}, self.principal)
         self.assertEqual(raised.exception.status_code, 409)
-        build.assert_not_called()
+        package_builder.assert_not_called()
 
 
 if __name__ == "__main__":

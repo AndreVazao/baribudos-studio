@@ -1,51 +1,51 @@
 # Series adaptation and narration contract
 
-Status: fail-closed implementation gate; not an editorial approval or production record  
-Scope: Studio project output metadata; no database migration or production-data mutation
+Status: implemented scene-bound audio approval with fail-closed lineage validation  
+Scope: private Studio workflow and generated animatic packages; no publication or final-episode approval
 
-## Non-negotiable separation
+## Story and scene contract
 
-The first adaptation slice creates one scene per approved story page. Each scene's narration_text is copied directly from that page's approved text; no dialogue, transitions, or connective narration is invented. Every scene must reference the unique approved illustration for the same page. Template lineage is rejected independently of mutable approval flags.
+- One scene is derived from each page of the explicitly approved story revision.
+- Scene narration text is copied exactly from that page. No dialogue, transitions, or connective narration is invented.
+- Every scene is bound to the exact approved page illustration, including its frame ID and SHA-256.
+- Template lineage and unapproved story revisions are rejected independently of mutable project flags.
+- Factory, manual production pipeline, and direct video export use the same package assembly service. Each path attaches the same adaptation script and scene mapping to its output.
 
-The generated video remains a silent animatic. A script is not a narration recording, and a scene's source text must never be treated as an audio artifact.
+## Audio approval and lineage
 
-The audiobook is the complete spoken edition of the canonical story. It must never be supplied to the miniseries renderer as narration.
+Dedicated series narration is separate from the audiobook. The audiobook and legacy project audio fields are never accepted as scene narration.
 
-A miniseries requires its own adaptation script, its own separately approved narration/dialogue track, and traceable voice consent. The current FFmpeg slideshow renderer is an **animatic renderer**, not a character-animation pipeline. Every output from it must remain **animatic_only** and **finalizable=false**, even when a separate technical audio track is supplied in an isolated renderer test.
+Each scene audio artifact is registered in the server-owned append-only ledger and bound to:
 
-## Current trust boundary
+1. Project, language and approved story revision.
+2. Exact adaptation script SHA-256 and scene ID.
+3. Exact approved illustration frame ID and illustration SHA-256.
+4. Server-owned audio path, measured duration, codec/container metadata and SHA-256.
+5. Voice identity and a separately recorded series_narration consent reference.
+6. Authenticated uploader and authenticated editorial approver.
 
-No project-embedded approval metadata is currently trusted as an authoritative approval source. The resolver deliberately returns no series-audio path until an immutable, server-owned editorial approval ledger exists and can be read by the backend. A field such as status=approved, a client-supplied decision ID, or a consent-shaped JSON object is not sufficient by itself.
+The audio validator requires a real audio stream, probes its duration and codec, decodes the complete stream through FFmpeg, enforces size/duration bounds, and re-hashes the bytes. A changed file, corrupt stream, stale script, wrong scene/illustration, missing consent, revoked consent, or revoked audio approval is rejected with a named blocker.
 
-Consequences:
+The consent reference is a traceability pointer recorded by an authenticated owner/admin; it is not a legal opinion or an automated verification of the underlying consent document. Editorial staff remain responsible for retaining and checking the referenced authorization.
 
-- The video export route now creates a page-faithful adaptation script and passes only the matching approved page illustrations to the animatic renderer.
-- The script and scene mapping are attached to the animatic result for editorial review.
-- Scene audio remains unavailable until a server-owned, authenticated approval and consent ledger can bind a real decoded audio artifact to the exact scene and approved script revision.
+Ledger records are integrity-hashed, chained for new entries, written atomically, and serialized with a cross-process file lock. The API never accepts client-authored ledger events or approval actor identities.
 
-- Studio factory, manual production pipeline and video export route do not pass any project audio to the miniseries renderer.
-- The legacy audiobook output and legacy audio_path field are ignored.
-- Missing authoritative approval evidence means silent animatic output only.
-- No approval, consent, voice, script or asset is created or inferred by this change.
+## API workflow
 
-## Future ledger record requirements
+- POST /api/videos/series-audio/{project_id}/{language}/consent records a consent reference for series_narration.
+- POST /api/videos/series-audio/{project_id}/{language}/{scene_id}/upload stores and validates a dedicated audio artifact. Supply voice_identity_id and consent_record_id as query fields.
+- POST /api/videos/series-audio/{project_id}/{language}/{scene_id}/approve records the authenticated editorial decision for the exact artifact and current script/illustration binding.
+- POST /api/videos/series-audio/{project_id}/{language}/{scene_id}/revoke revokes a specific audio artifact.
+- POST /api/videos/series-audio/{project_id}/{language}/consent/{consent_record_id}/revoke revokes the voice consent record.
+- POST /api/videos/export/{project_id} resolves current approvals and builds the package.
 
-When the immutable approval ledger is implemented, a series adaptation must be linked to an IP, story revision, episode and language. The record must bind:
+## Package semantics
 
-1. Non-empty adaptation script text, revision and SHA-256.
-2. Human editorial decision ID, decision, actor, timestamp, exact script revision and checksum.
-3. Separate audio artifact path and SHA-256, with a human decision bound to that exact checksum.
-4. Voice identity and consent record with matching voice ID, scope=series_narration, grantor, timestamp and revocation state.
-5. Provenance from the approved script revision to the audio artifact.
+- No approved scene audio: narration_status=silent_animatic, no narration audio is muxed.
+- Partial approvals: approved scene audio assets are included individually in the private package, missing scenes are named, and the MP4 remains silent.
+- Every scene approved: scene tracks are concatenated in scene order and muxed into the animatic; individual scene assets remain included in the package.
+- Every output remains artifact_kind=animatic, status=animatic_only, production_status=animatic_only, and finalizable=false. Approved narration does not imply character animation, final episode approval, or publishability.
 
-The future resolver must verify the ledger record server-side and re-hash the file before returning a path. It must not trust an approval object supplied by an API request or ordinary project JSON.
+## Validation boundary
 
-## Output semantics
-
-The current renderer emits artifact_kind=animatic, status=animatic_only, production_status=animatic_only, finalizable=false, and blocked_reason=real_character_animation_pipeline_not_implemented.
-
-A separate approved narration track may eventually be included in an animatic for technical review, but this does not turn the output into a final miniseries. Real approved character animation, visual continuity and editorial/pedagogical review remain separate gates.
-
-## Validation scope
-
-Automated tests use temporary files and synthetic bytes/audio. They prove routing and output-state behavior only. They do not create editorial approval, voice consent, publishable content or real Baribudos assets.
+Tests use synthetic local images and generated WAV audio. They prove decoding, checksum binding, scene/script/illustration lineage, consent and approval revocation, tamper rejection, package audio inclusion and factory/pipeline parity. They do not create real Baribudos approvals, voice consent, production assets, or publications.

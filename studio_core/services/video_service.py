@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
 from pathlib import Path
@@ -128,13 +129,25 @@ def _build_video_with_audio_slideshow(
     audio_path: Path,
     output_path: Path,
     temp_dir: Path,
+    frame_durations: List[float] | None = None,
 ) -> None:
     duration = _audio_duration_seconds(audio_path)
-    per_frame = max(1.2, duration / max(1, len(frame_paths)))
+    per_frame = max(0.2, duration / max(1, len(frame_paths)))
 
     concat_path = temp_dir / "frames.txt"
     slideshow_path = temp_dir / "slideshow.mp4"
-    _write_concat_file(frame_paths, per_frame, concat_path)
+    if frame_durations and len(frame_durations) == len(frame_paths):
+        lines: List[str] = []
+        for frame_path, frame_duration in zip(frame_paths, frame_durations):
+            safe_path = Path(frame_path).resolve().as_posix().replace("'", r"'\\''")
+            lines.append(f"file '{safe_path}'")
+            lines.append(f"duration {max(0.2, float(frame_duration)):.3f}")
+        if frame_paths:
+            safe_last = Path(frame_paths[-1]).resolve().as_posix().replace("'", r"'\\''")
+            lines.append(f"file '{safe_last}'")
+        concat_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    else:
+        _write_concat_file(frame_paths, per_frame, concat_path)
 
     subprocess.run(
         [
@@ -298,6 +311,59 @@ def resolve_approved_series_audio(project: Dict[str, Any], language: str) -> str
     return None
 
 
+def _concat_approved_scene_audio(
+    scene_audio_tracks: Dict[str, Dict[str, Any]],
+    sequence_frames: List[Dict[str, Any]],
+    temp_dir: Path,
+) -> tuple[Path, List[float]]:
+    """Normalize and concatenate scene-bound approved clips in scene order."""
+    normalized: List[Path] = []
+    durations: List[float] = []
+    concat_path = temp_dir / "scene-audio.txt"
+    for index, frame in enumerate(sequence_frames, start=1):
+        scene_id = str(frame.get("scene_id") or "")
+        track = scene_audio_tracks.get(scene_id)
+        if not isinstance(track, dict) or not str(track.get("path") or ""):
+            raise RuntimeError("approved_scene_audio_missing_during_render")
+        source = Path(str(track["path"]))
+        if not source.is_file() or source.is_symlink():
+            raise RuntimeError("approved_scene_audio_file_missing_or_symlinked_during_render")
+        expected_hash = str(track.get("sha256") or "")
+        if not expected_hash or hashlib.sha256(source.read_bytes()).hexdigest() != expected_hash:
+            raise RuntimeError("approved_scene_audio_checksum_changed_before_render")
+        normalized_path = temp_dir / f"scene-audio-{index:04d}.wav"
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error", "-i", str(source),
+                "-map", "0:a:0", "-ar", "44100", "-ac", "2",
+                "-c:a", "pcm_s16le", str(normalized_path),
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
+        normalized.append(normalized_path)
+        durations.append(float(track.get("duration_seconds") or _audio_duration_seconds(normalized_path)))
+    lines = []
+    for path in normalized:
+        safe_path = path.resolve().as_posix().replace("'", r"'\\''")
+        lines.append(f"file '{safe_path}'")
+    concat_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    combined = temp_dir / "approved-scene-narration.wav"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
+            "-i", str(concat_path), "-c:a", "pcm_s16le", str(combined),
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=120,
+    )
+    return combined, durations
+
+
 def build_series_episode(
     story: Dict[str, Any],
     payload: Dict[str, Any]
@@ -306,10 +372,24 @@ def build_series_episode(
     project_title = str(payload.get("project_title", "Projeto")).strip()
     language = str(payload.get("language", story.get("language", "pt-PT"))).strip()
     cover_path = str(payload.get("cover_path", "")).strip()
-    # Never consume the legacy audiobook audio_path field.
-    series_audio_path = str(payload.get("series_audio_path", "")).strip()
-    audio_path = Path(series_audio_path) if series_audio_path and Path(series_audio_path).is_file() else None
-    sequence_frames = _normalize_sequence_frames(payload.get("sequence_frames", []))
+    # Legacy audiobook audio_path and global series_audio_path are not trusted.
+    sequence_items = payload.get("sequence_frames", [])
+    sequence_frames = _normalize_sequence_frames(sequence_items)
+    scene_audio_tracks = payload.get("scene_audio_tracks", {})
+    if not isinstance(scene_audio_tracks, dict):
+        scene_audio_tracks = {}
+    if not isinstance(sequence_items, list):
+        sequence_items = []
+    scene_ids = [
+        str(item.get("scene_id") or "")
+        for item in sequence_items if isinstance(item, dict)
+    ]
+    ordered_tracks = {
+        scene_id: scene_audio_tracks[scene_id]
+        for scene_id in scene_ids
+        if scene_id in scene_audio_tracks
+    }
+    all_scenes_have_audio = bool(scene_ids) and len(ordered_tracks) == len(scene_ids)
 
     output_dir = resolve_storage_path("exports", project_id, "videos")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -330,26 +410,52 @@ def build_series_episode(
     if not _has_ffmpeg():
         raise RuntimeError("FFmpeg não está instalado. Não é possível gerar vídeo real.")
 
+    package_id = str(uuid4())
+    packaged_tracks: Dict[str, Dict[str, Any]] = {}
     try:
+        if ordered_tracks:
+            audio_package_dir = output_dir / "scene-audio" / package_id
+            audio_package_dir.mkdir(parents=True, exist_ok=True)
+            for scene_id, track in ordered_tracks.items():
+                source = Path(str(track["path"]))
+                if not source.is_file() or source.is_symlink():
+                    raise RuntimeError("approved_scene_audio_file_missing_or_symlinked_during_package")
+                expected_hash = str(track.get("sha256") or "")
+                if not expected_hash or hashlib.sha256(source.read_bytes()).hexdigest() != expected_hash:
+                    raise RuntimeError("approved_scene_audio_checksum_changed_before_package")
+                target = audio_package_dir / f"{_safe_name(scene_id)}{source.suffix.lower() or '.audio'}"
+                shutil.copy2(source, target)
+                packaged_tracks[scene_id] = {
+                    "file_path": str(target),
+                    "sha256": str(track.get("sha256") or ""),
+                    "duration_seconds": float(track.get("duration_seconds") or 0),
+                    "artifact_id": str(track.get("artifact_id") or ""),
+                }
+
         if sequence_frames:
-            if audio_path is not None:
-                _build_video_with_audio_slideshow(sequence_frames, audio_path, file_path, temp_dir)
-                engine = "ffmpeg-slideshow+series-audio"
+            if all_scenes_have_audio:
+                combined_audio, frame_durations = _concat_approved_scene_audio(
+                    ordered_tracks, sequence_items, temp_dir
+                )
+                _build_video_with_audio_slideshow(
+                    sequence_frames, combined_audio, file_path, temp_dir, frame_durations
+                )
+                engine = "ffmpeg-slideshow+approved-scene-audio"
             else:
                 _build_silent_slideshow(sequence_frames, file_path, temp_dir, total_duration=6)
                 engine = "ffmpeg-slideshow-silent"
         else:
-            if audio_path is not None:
-                _build_video_with_audio_single(fallback_image, audio_path, file_path)
-                engine = "ffmpeg-single+series-audio"
-            else:
-                _build_silent_single(fallback_image, file_path, duration=6)
-                engine = "ffmpeg-single-silent"
+            _build_silent_single(fallback_image, file_path, duration=6)
+            engine = "ffmpeg-single-silent"
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
+    narration_status = (
+        "approved_all_scenes" if all_scenes_have_audio
+        else ("partial" if ordered_tracks else "silent_animatic")
+    )
     return {
-        "id": str(uuid4()),
+        "id": package_id,
         "type": "video",
         "format": "mp4",
         "language": language,
@@ -363,5 +469,9 @@ def build_series_episode(
         "production_status": "animatic_only",
         "finalizable": False,
         "blocked_reason": "real_character_animation_pipeline_not_implemented",
-        "audio_source": "series_adaptation" if audio_path is not None else "none",
+        "audio_source": "approved_scene_audio" if ordered_tracks else "none",
+        "audio_included": all_scenes_have_audio,
+        "audio_assets_included": bool(packaged_tracks),
+        "scene_audio_tracks": packaged_tracks,
+        "narration_status": narration_status,
         }

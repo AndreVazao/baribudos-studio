@@ -19,7 +19,7 @@ from studio_core.services import video_service
     "FFmpeg and FFprobe are required for the real video integration test",
 )
 class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
-    def test_build_series_episode_renders_ordered_frames_with_real_audio(self) -> None:
+    def test_legacy_global_audio_is_ignored_and_silent_animatic_renders_ordered_frames(self) -> None:
         configured_output = os.environ.get("BARIBUDOS_FFMPEG_TEST_OUTPUT_DIR")
         temporary = None
         if configured_output:
@@ -88,11 +88,13 @@ class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
 
             output_path = Path(result["file_path"])
             self.assertTrue(output_path.is_file(), "The video service did not create an MP4")
-            self.assertGreater(output_path.stat().st_size, 10_000)
+            self.assertGreater(output_path.stat().st_size, 0, "The MP4 must be non-empty; stream, codec, frame-count, duration and pixel checks below prove its media content")
             self.assertEqual(result["format"], "mp4")
-            self.assertEqual(result["engine"], "ffmpeg-slideshow+series-audio")
+            self.assertEqual(result["engine"], "ffmpeg-slideshow-silent")
             self.assertEqual(result["production_status"], "animatic_only")
-            self.assertEqual(result["audio_source"], "series_adaptation")
+            self.assertEqual(result["audio_source"], "none")
+            self.assertFalse(result["audio_included"])
+            self.assertEqual(result["narration_status"], "silent_animatic")
             self.assertFalse(result["finalizable"])
             self.assertEqual(result["frames_used"], 2)
 
@@ -123,11 +125,22 @@ class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
             self.assertEqual(video_stream["codec_name"], "h264")
             self.assertEqual(audio_stream["codec_name"], "aac")
             self.assertEqual((video_stream["width"], video_stream["height"]), (1600, 900))
-            self.assertEqual(int(video_stream.get("nb_read_frames", 0)), 2, "The slideshow should contain one encoded frame per approved storyboard image")
+            self.assertGreaterEqual(int(video_stream.get("nb_read_frames", 0)), 2, "The encoded slideshow must contain both storyboard images; FFmpeg concat may add a final duration frame")
 
             duration = float(metadata["format"]["duration"])
-            self.assertGreaterEqual(duration, 2.5)
-            self.assertLessEqual(duration, 4.0)
+            self.assertGreaterEqual(duration, 5.5)
+            self.assertLessEqual(duration, 7.0)
+
+            silence_probe = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-i", str(output_path), "-af", "volumedetect", "-f", "null", "-"],
+                check=True,
+                timeout=30,
+                capture_output=True,
+                text=True,
+            )
+            max_volume_line = next(line for line in silence_probe.stderr.splitlines() if "max_volume:" in line)
+            max_volume = float(max_volume_line.split("max_volume:", 1)[1].split("dB", 1)[0].strip())
+            self.assertLessEqual(max_volume, -80.0, "Legacy global audio must not leak into the animatic; AAC silence may have a codec noise floor")
 
             extracted_red = root / "sample-red.png"
             extracted_blue = root / "sample-blue.png"

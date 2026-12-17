@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+from studio_core.services.book_media_service import validate_private_image
 
 
 class MiniseriesAdaptationError(ValueError):
@@ -94,6 +97,14 @@ def build_miniseries_script(
         frame_id = str(page.get("illustration_frame_id") or "").strip()
         if page.get("has_illustration") is not True or not image_path or not frame_id:
             raise MiniseriesAdaptationError(f"approved_page_illustration_missing:{page_number}")
+        image_validation = validate_private_image(image_path)
+        if not image_validation.get("ok"):
+            raise MiniseriesAdaptationError(
+                f"approved_page_illustration_invalid:{page_number}:{image_validation.get('error', 'unknown')}"
+            )
+        illustration_sha256 = str(image_validation.get("sha256") or "")
+        if len(illustration_sha256) != 64:
+            raise MiniseriesAdaptationError(f"approved_page_illustration_hash_missing:{page_number}")
         scene_material = {
             "project_id": project_id,
             "story_revision": revision_id,
@@ -112,11 +123,8 @@ def build_miniseries_script(
             "illustration": {
                 "frame_id": frame_id,
                 "image_path": image_path,
+                "sha256": illustration_sha256,
                 "approval_required": True,
-            },
-            "audio": {
-                "status": "missing",
-                "included": False,
             },
         })
 
