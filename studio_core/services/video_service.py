@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
 from pathlib import Path
@@ -325,8 +326,11 @@ def _concat_approved_scene_audio(
         if not isinstance(track, dict) or not str(track.get("path") or ""):
             raise RuntimeError("approved_scene_audio_missing_during_render")
         source = Path(str(track["path"]))
-        if not source.is_file():
-            raise RuntimeError("approved_scene_audio_file_missing_during_render")
+        if not source.is_file() or source.is_symlink():
+            raise RuntimeError("approved_scene_audio_file_missing_or_symlinked_during_render")
+        expected_hash = str(track.get("sha256") or "")
+        if not expected_hash or hashlib.sha256(source.read_bytes()).hexdigest() != expected_hash:
+            raise RuntimeError("approved_scene_audio_checksum_changed_before_render")
         normalized_path = temp_dir / f"scene-audio-{index:04d}.wav"
         subprocess.run(
             [
@@ -414,8 +418,11 @@ def build_series_episode(
             audio_package_dir.mkdir(parents=True, exist_ok=True)
             for scene_id, track in ordered_tracks.items():
                 source = Path(str(track["path"]))
-                if not source.is_file():
-                    raise RuntimeError("approved_scene_audio_file_missing_during_package")
+                if not source.is_file() or source.is_symlink():
+                    raise RuntimeError("approved_scene_audio_file_missing_or_symlinked_during_package")
+                expected_hash = str(track.get("sha256") or "")
+                if not expected_hash or hashlib.sha256(source.read_bytes()).hexdigest() != expected_hash:
+                    raise RuntimeError("approved_scene_audio_checksum_changed_before_package")
                 target = audio_package_dir / f"{_safe_name(scene_id)}{source.suffix.lower() or '.audio'}"
                 shutil.copy2(source, target)
                 packaged_tracks[scene_id] = {
