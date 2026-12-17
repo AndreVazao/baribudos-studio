@@ -10,7 +10,7 @@ from xml.etree import ElementTree as ET
 
 from PIL import Image
 
-from studio_core.services import book_media_service, ebook_service
+from studio_core.services import book_media_service, ebook_service, illustration_asset_service
 
 
 class ApprovedBookMediaPipelineTests(unittest.TestCase):
@@ -151,6 +151,27 @@ class ApprovedBookMediaPipelineTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"], "cover_not_editorially_approved")
 
+
+
+    def test_manual_upload_is_not_implicitly_editorially_approved(self) -> None:
+        source = self.root / "manual-upload.png"
+        Image.new("RGB", (80, 80), "white").save(source)
+        frame = {"id": "manual-frame", "page_number": 1, "frame_type": "book_page", "approved": False}
+        with patch.object(illustration_asset_service, "get_project_illustration_pipeline", return_value={"frames": [frame]}), \
+             patch.object(illustration_asset_service, "_frame_output_dir", return_value=self.root / "uploads"), \
+             patch.object(illustration_asset_service, "update_json_item", side_effect=lambda _path, _id, updater: updater({
+                 "id": "manual-project", "illustration_pipeline": {"frames": [frame]}, "visuals": {}
+             })):
+            result = illustration_asset_service.attach_uploaded_frame_image(
+                project_id="manual-project",
+                frame_id="manual-frame",
+                source_path=str(source),
+                original_filename="manual-upload.png",
+            )
+        saved = result["project"]["illustration_pipeline"]["frames"][0]
+        self.assertEqual(saved["status"], "uploaded_needs_review")
+        self.assertEqual(saved["approval_state"], "pending")
+        self.assertFalse(saved["approved"])
 
 if __name__ == "__main__":
     unittest.main()
