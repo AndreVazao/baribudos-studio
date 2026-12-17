@@ -123,10 +123,6 @@ def build_miniseries_script(
                 "image_path": image_path,
                 "approval_required": True,
             },
-            "audio": {
-                "status": "missing",
-                "included": False,
-            },
         })
 
     script_body = {
