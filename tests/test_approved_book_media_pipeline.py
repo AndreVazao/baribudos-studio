@@ -64,6 +64,8 @@ class ApprovedBookMediaPipelineTests(unittest.TestCase):
                 "approval_state": "approved",
                 "approved": True,
                 "approved_image_sha256": self._sha(path),
+                "approved_by": "editor-test",
+                "approved_role": "editor",
                 "image_path": str(path),
             })
         story = {"language": "pt-PT", "pages": pages}
@@ -188,7 +190,7 @@ class ApprovedBookMediaPipelineTests(unittest.TestCase):
         with patch.object(illustration_pipeline_service, "_get_project", return_value=project), \
              patch.object(illustration_pipeline_service, "update_json_item", side_effect=lambda _path, _id, updater: updater(project)):
             result = illustration_pipeline_service.update_illustration_frame_status(
-                "approval-project", "approval-frame", approved=True
+                "approval-project", "approval-frame", approved=True, approved_by="editor-test", approved_role="editor"
             )
         saved = result["illustration_pipeline"]["frames"][0]
         self.assertEqual(saved["status"], "approved")
