@@ -152,6 +152,7 @@ def _read_ledger_unlocked(path: Path) -> List[Dict[str, Any]]:
         return []
     events: List[Dict[str, Any]] = []
     previous_hash = ""
+    chain_started = False
     try:
         for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
             if not line.strip():
@@ -164,9 +165,10 @@ def _read_ledger_unlocked(path: Path) -> List[Dict[str, Any]]:
             # New records form a hash chain. Legacy primitive records without a
             # chain remain readable only as a contiguous legacy prefix.
             if "previous_event_sha256" in wrapper:
+                chain_started = True
                 if str(wrapper["previous_event_sha256"]) != previous_hash:
                     raise SeriesAudioLedgerError(f"ledger_chain_mismatch_at_{line_number}")
-            elif previous_hash:
+            elif chain_started:
                 raise SeriesAudioLedgerError(f"ledger_chain_missing_at_{line_number}")
             _validate_event(event)
             events.append(event)
