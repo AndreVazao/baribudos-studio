@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+import hashlib
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+
+from PIL import Image
+
+from studio_core.services import book_media_service, ebook_service
+
+
+class ApprovedBookMediaPipelineTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="baribudos-approved-book-media-")
+        self.root = Path(self.temp.name).resolve()
+        self.storage_patch = patch.object(book_media_service.APP_CONFIG, "storage_root", str(self.root))
+        self.storage_patch.start()
+        self.output_patch = patch.object(
+            ebook_service,
+            "resolve_storage_path",
+            side_effect=lambda *parts: self.root.joinpath(*parts),
+        )
+        self.output_patch.start()
+        self.runtime_patch = patch.object(
+            ebook_service,
+            "load_ip_runtime",
+            return_value={"metadata": {"author_default": "Baribudos", "series_name": "Baribudos"}},
+        )
+        self.runtime_patch.start()
+        self.cover = self.root / "cover.png"
+        Image.new("RGB", (160, 240), "white").save(self.cover)
+        self.page_images = []
+        for index in range(1, 3):
+            path = self.root / f"page-{index}.png"
+            Image.new("RGB", (120, 160), "white").save(path)
+            self.page_images.append(path)
+
+    def tearDown(self) -> None:
+        self.runtime_patch.stop()
+        self.output_patch.stop()
+        self.storage_patch.stop()
+        self.temp.cleanup()
+
+    @staticmethod
+    def _sha(path: Path) -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def _project(self) -> tuple[dict, dict]:
+        pages = [
+            {"pageNumber": 1, "title": "Página 1", "text": "Texto um."},
+            {"pageNumber": 2, "title": "Página 2", "text": "Texto dois."},
+        ]
+        frames = []
+        for number, path in enumerate(self.page_images, start=1):
+            frames.append({
+                "id": f"frame-{number}",
+                "page_number": number,
+                "frame_type": "book_page",
+                "status": "approved",
+                "approval_state": "approved",
+                "approved": True,
+                "approved_image_sha256": self._sha(path),
+                "image_path": str(path),
+            })
+        story = {"language": "pt-PT", "pages": pages}
+        project = {
+            "id": "project-media-test",
+            "language": "pt-PT",
+            "story": story,
+            "illustration_pipeline": {"language": "pt-PT", "frames": frames},
+            "cover_image": str(self.cover),
+            "outputs": {
+                "covers": {
+                    "file_path": str(self.cover),
+                    "editorial_approval": {"status": "approved", "sha256": self._sha(self.cover)},
+                }
+            },
+        }
+        return project, story
+
+    def test_complete_epub_contains_approved_cover_and_one_image_per_page(self) -> None:
+        project, story = self._project()
+        cover = book_media_service.approved_cover(project)
+        illustrated, readiness = book_media_service.approved_page_illustrations(project, story, "pt-PT")
+        self.assertTrue(cover["ok"], cover)
+        self.assertTrue(readiness["ok"], readiness)
+        output = ebook_service.build_epub(
+            illustrated,
+            project_id=project["id"],
+            project_title="História de teste",
+            language="pt-PT",
+            author="Baribudos",
+            cover_path=cover["path"],
+            require_approved_media=True,
+        )
+        epub_path = Path(output["file_path"])
+        self.assertTrue(epub_path.is_file())
+        with zipfile.ZipFile(epub_path) as archive:
+            self.assertIsNone(archive.testzip())
+            self.assertEqual(archive.read("mimetype"), b"application/epub+zip")
+            container = ET.fromstring(archive.read("META-INF/container.xml"))
+            opf_path = next(node.attrib["full-path"] for node in container.iter() if node.tag.endswith("rootfile"))
+            opf = ET.fromstring(archive.read(opf_path))
+            items = [node for node in opf.iter() if node.tag.endswith("item")]
+            covers = [node for node in items if "cover-image" in node.attrib.get("properties", "").split()]
+            page_images = [node for node in items if node.attrib.get("id", "").startswith("pageimg")]
+            self.assertEqual(len(covers), 1)
+            self.assertEqual(len(page_images), 2)
+            for item in covers + page_images:
+                image_path = "OEBPS/" + item.attrib["href"]
+                with Image.open(__import__("io").BytesIO(archive.read(image_path))) as image:
+                    image.verify()
+
+    def test_corrupt_image_is_rejected_before_export(self) -> None:
+        project, story = self._project()
+        self.page_images[0].write_bytes(b"not an image")
+        _illustrated, readiness = book_media_service.approved_page_illustrations(project, story, "pt-PT")
+        self.assertFalse(readiness["ok"])
+        self.assertTrue(any(item["reason"] in {"image_decode_failed", "image_dimensions_or_format_invalid"} for item in readiness["rejected"]))
+
+    def test_pending_or_unapproved_frame_blocks_readiness(self) -> None:
+        project, story = self._project()
+        frame = project["illustration_pipeline"]["frames"][0]
+        frame.update({"status": "uploaded_needs_review", "approval_state": "pending", "approved": False})
+        _illustrated, readiness = book_media_service.approved_page_illustrations(project, story, "pt-PT")
+        self.assertFalse(readiness["ok"])
+        self.assertTrue(any(item["page_number"] == 1 for item in readiness["missing"]))
+
+    def test_missing_page_illustration_blocks_readiness(self) -> None:
+        project, story = self._project()
+        project["illustration_pipeline"]["frames"].pop()
+        _illustrated, readiness = book_media_service.approved_page_illustrations(project, story, "pt-PT")
+        self.assertFalse(readiness["ok"])
+        self.assertEqual(readiness["missing"][0]["page_number"], 2)
+
+    def test_cover_requires_current_explicit_editorial_approval(self) -> None:
+        project, _story = self._project()
+        project["outputs"]["covers"]["editorial_approval"]["sha256"] = "stale"
+        result = book_media_service.approved_cover(project)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "cover_approval_stale")
+
+    def test_cover_without_approval_is_rejected(self) -> None:
+        project, _story = self._project()
+        project["outputs"]["covers"].pop("editorial_approval")
+        result = book_media_service.approved_cover(project)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "cover_not_editorially_approved")
+
+
+if __name__ == "__main__":
+    unittest.main()
