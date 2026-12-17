@@ -458,13 +458,18 @@ def approve_series_audio_artifact(
 
 def revoke_series_audio_artifact(
     *, artifact_id: str, project_id: str, story_revision: str, language: str,
-    server_actor: str, reason: str,
+    scene_id: str, server_actor: str, reason: str,
 ) -> Dict[str, Any]:
     events = read_ledger_events()
     artifact = next((item for item in events if item.get("event_type") == "series_audio_artifact_created"
                      and item.get("artifact_id") == artifact_id), None)
-    if artifact is None or artifact.get("project_id") != project_id or artifact.get("language") != language:
-        raise SeriesAudioLedgerError("series_audio_artifact_not_found")
+    if (
+        artifact is None
+        or artifact.get("project_id") != project_id
+        or artifact.get("language") != language
+        or artifact.get("scene_id") != scene_id
+    ):
+        raise SeriesAudioLedgerError("series_audio_artifact_not_found_for_scene")
     event = {
         "event_id": str(uuid.uuid4()),
         "event_type": "series_audio_revoked",
