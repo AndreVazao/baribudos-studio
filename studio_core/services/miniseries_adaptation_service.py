@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
+from studio_core.services.book_media_service import validate_private_image
+
 
 class MiniseriesAdaptationError(ValueError):
     """The source story cannot be safely adapted into a miniseries script."""
@@ -121,6 +123,7 @@ def build_miniseries_script(
             "illustration": {
                 "frame_id": frame_id,
                 "image_path": image_path,
+                "sha256": illustration_sha256,
                 "approval_required": True,
             },
         })
