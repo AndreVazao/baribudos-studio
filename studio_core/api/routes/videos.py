@@ -6,7 +6,6 @@ from studio_core.core.models import now_iso
 from studio_core.core.storage import read_json, update_json_item
 from studio_core.services.auth_principal import AuthenticatedPrincipal, require_roles
 from studio_core.services.story_approval_ledger_service import is_project_story_approved
-from studio_core.services.illustration_integration_service import build_video_frame_sequence
 from studio_core.services.book_media_service import approved_page_illustrations
 from studio_core.services.miniseries_adaptation_service import (
     MiniseriesAdaptationError,
