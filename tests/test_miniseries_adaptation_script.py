@@ -133,6 +133,8 @@ class MiniseriesVideoRouteTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
+        self.storage_patch = patch('studio_core.services.book_media_service.APP_CONFIG.storage_root', self.root)
+        self.storage_patch.start()
         self.images = []
         for name in ("one.png", "two.png"):
             path = self.root / name
@@ -167,6 +169,7 @@ class MiniseriesVideoRouteTests(unittest.TestCase):
         )
 
     def tearDown(self):
+        self.storage_patch.stop()
         self.temp.cleanup()
 
     def test_approved_story_exports_page_bound_silent_animatic(self):
