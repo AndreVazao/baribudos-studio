@@ -19,19 +19,24 @@ def build_page_illustration_map(project: Dict[str, Any], language: str = "") -> 
     story = _safe_dict(story_variants.get(language)) if language else {}
     if not story:
         story = _safe_dict(project.get("story"))
-    _enriched, _status = approved_page_illustrations(project, story, language)
+    enriched, _status = approved_page_illustrations(project, story, language)
     result: Dict[int, Dict[str, Any]] = {}
-    pipeline = _safe_dict(project.get("illustration_pipeline"))
-    for raw_frame in _safe_list(pipeline.get("frames")):
-        frame = _safe_dict(raw_frame)
-        if frame.get("approved") is not True or frame.get("status") != "approved" or frame.get("frame_type") != "book_page":
+    for index, page in enumerate(_safe_list(enriched.get("pages")), start=1):
+        item = _safe_dict(page)
+        if not item.get("has_illustration"):
             continue
         try:
-            page_number = int(frame.get("page_number") or 0)
+            page_number = int(item.get("pageNumber") or index)
         except (TypeError, ValueError):
             continue
-        if page_number > 0 and page_number not in result:
-            result[page_number] = frame
+        result[page_number] = {
+            "id": item.get("illustration_frame_id", ""),
+            "page_number": page_number,
+            "frame_type": "book_page",
+            "image_path": item.get("illustration_path", ""),
+            "approved": True,
+            "status": "approved",
+        }
     return result
 
 
