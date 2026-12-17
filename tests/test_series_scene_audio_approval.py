@@ -121,6 +121,40 @@ class SeriesSceneAudioApprovalTests(unittest.TestCase):
         self.assertEqual(state["tracks"][self.script["scenes"][0]["scene_id"]]["sha256"], artifact["audio_sha256"])
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg toolchain unavailable")
+    def test_uploader_cannot_approve_own_scene_audio(self):
+        consent = ledger.record_voice_consent(
+            project_id="project-1",
+            story_revision="story-rev-1",
+            language="pt-PT",
+            voice_identity_id="voice-actor-1",
+            consent_reference="consent-document-test-1",
+            server_actor="owner-1",
+        )
+        artifact = ledger.create_series_audio_artifact(
+            project_id="project-1",
+            story_revision="story-rev-1",
+            language="pt-PT",
+            script_sha256=self.script["script_sha256"],
+            scene=self.script["scenes"][0],
+            relative_path=self.relative_audio,
+            voice_identity_id="voice-actor-1",
+            consent_record_id=consent["consent_record_id"],
+            server_actor="same-editor",
+            actor_role="editor",
+        )
+        with self.assertRaisesRegex(ledger.SeriesAudioLedgerError, "self_approval_not_allowed"):
+            ledger.approve_series_audio_artifact(
+                artifact_id=artifact["artifact_id"],
+                project_id="project-1",
+                story_revision="story-rev-1",
+                language="pt-PT",
+                script_sha256=self.script["script_sha256"],
+                scene=self.script["scenes"][0],
+                reviewer_id="same-editor",
+                reviewer_role="editor",
+            )
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg toolchain unavailable")
     def test_wrong_scene_or_illustration_binding_cannot_be_approved(self):
         consent = ledger.record_voice_consent(
             project_id="project-1",
@@ -289,6 +323,8 @@ class SeriesSceneAudioRendererTests(unittest.TestCase):
         self.assertTrue(result["audio_included"])
         self.assertEqual(result["narration_status"], "approved_all_scenes")
         self.assertEqual(result["engine"], "ffmpeg-slideshow+approved-scene-audio")
+        self.assertTrue(Path(result["scene_audio_tracks"]["scene-1"]["file_path"]).is_file())
+        self.assertTrue(Path(result["scene_audio_tracks"]["scene-2"]["file_path"]).is_file())
         self.assertFalse(result["finalizable"])
         probe = __import__("subprocess").run(
             [shutil.which("ffprobe"), "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "default=nw=1", result["file_path"]],
