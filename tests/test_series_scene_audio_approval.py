@@ -173,6 +173,7 @@ class SeriesSceneAudioApprovalTests(unittest.TestCase):
             project_id="project-1",
             story_revision="story-rev-1",
             language="pt-PT",
+            scene_id=self.script["scenes"][0]["scene_id"],
             server_actor="owner-1",
             reason="Editorial review revoked",
         )
