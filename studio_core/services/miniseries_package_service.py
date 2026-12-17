@@ -101,6 +101,8 @@ def render_miniseries_package(
     result["audio_approval"] = audio_state
     result["audio_included"] = bool(result.get("audio_included"))
     result["audio_assets_included"] = bool(result.get("audio_assets_included"))
+    result["narration_included"] = bool(audio_state["all_scenes_approved"])
+    result["narration_assets_included"] = bool(audio_state["tracks"])
     result["narration_status"] = audio_state["narration_status"]
     result["status"] = "animatic_only"
     result["artifact_kind"] = "animatic"
