@@ -563,7 +563,7 @@ def resolve_approved_scene_audio(
         "approved_scene_count": len(tracks),
         "scene_count": scene_count,
         "all_scenes_approved": all_approved,
-        "narration_status": "approved_all_scenes" if all_approved else ("partial" if tracks else "not_approved"),
+        "narration_status": "approved_all_scenes" if all_approved else ("partial" if tracks else "silent_animatic"),
     }
 
 
