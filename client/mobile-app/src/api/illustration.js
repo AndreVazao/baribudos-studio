@@ -76,3 +76,7 @@ export async function importGeneratedIllustrationFrame({ projectId, frameId, fil
     body: form
   }))
 }
+
+export async function approveCover(projectId) {
+  return post(`${getApiBase()}/covers/approve/${encodeURIComponent(projectId)}`, {})
+}
