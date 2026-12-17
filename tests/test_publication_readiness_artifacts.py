@@ -45,14 +45,18 @@ class VerifiedArtifactTests(unittest.TestCase):
             '<?xml version="1.0"?>'
             '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book">'
             '<metadata/><manifest>'
+            '<item id="coverpage" href="cover.xhtml" media-type="application/xhtml+xml"/>'
+            '<item id="page1" href="text/page_001.xhtml" media-type="application/xhtml+xml"/>'
             '<item id="coverimage" href="images/cover.png" media-type="image/png" properties="cover-image"/>'
             '<item id="pageimg1" href="images/page_001.png" media-type="image/png"/>'
-            '</manifest><spine/></package>'
+            '</manifest><spine><itemref idref="coverpage"/><itemref idref="page1"/></spine></package>'
         )
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
             archive.writestr("META-INF/container.xml", container)
             archive.writestr("OEBPS/content.opf", opf)
+            archive.writestr("OEBPS/cover.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml"><body><img src="images/cover.png"/></body></html>')
+            archive.writestr("OEBPS/text/page_001.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml"><body><img src="../images/page_001.png"/></body></html>')
             archive.writestr("OEBPS/images/cover.png", cover_bytes.getvalue())
             archive.writestr("OEBPS/images/page_001.png", page_bytes.getvalue())
         return path
