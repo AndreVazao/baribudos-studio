@@ -20,6 +20,8 @@ class MiniseriesAdaptationServiceTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
+        self.storage_patch = patch('studio_core.services.book_media_service.APP_CONFIG.storage_root', self.root)
+        self.storage_patch.start()
         self.images = []
         for name in ("page-1.png", "page-2.png"):
             path = self.root / name
@@ -27,6 +29,7 @@ class MiniseriesAdaptationServiceTests(unittest.TestCase):
             self.images.append(str(path))
 
     def tearDown(self):
+        self.storage_patch.stop()
         self.temp.cleanup()
 
     def _project(self):
