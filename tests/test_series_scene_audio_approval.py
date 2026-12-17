@@ -181,6 +181,41 @@ class SeriesSceneAudioApprovalTests(unittest.TestCase):
         self.assertEqual(state["blockers"][0]["reason"], "scene_audio_approval_revoked")
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg toolchain unavailable")
+    def test_revoked_voice_consent_blocks_previously_approved_scene_audio(self):
+        self._create_and_approve()
+        consent = next(
+            event for event in ledger.read_ledger_events()
+            if event.get("event_type") == "consent_granted"
+        )
+        ledger.revoke_voice_consent(
+            project_id="project-1",
+            story_revision="story-rev-1",
+            language="pt-PT",
+            consent_record_id=consent["consent_record_id"],
+            server_actor="owner-1",
+            reason="Voice consent withdrawn",
+        )
+        state = ledger.resolve_approved_scene_audio("project-1", "pt-PT", self.script)
+        self.assertFalse(state["all_scenes_approved"])
+        self.assertEqual(state["blockers"][0]["reason"], "voice_consent_revoked")
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg toolchain unavailable")
+    def test_audio_cannot_be_registered_without_explicit_voice_consent(self):
+        with self.assertRaisesRegex(ledger.SeriesAudioLedgerError, "voice_consent_missing_or_mismatched"):
+            ledger.create_series_audio_artifact(
+                project_id="project-1",
+                story_revision="story-rev-1",
+                language="pt-PT",
+                script_sha256=self.script["script_sha256"],
+                scene=self.script["scenes"][0],
+                relative_path=self.relative_audio,
+                voice_identity_id="voice-actor-1",
+                consent_record_id="missing-consent",
+                server_actor="editor-1",
+                actor_role="editor",
+            )
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg toolchain unavailable")
     def test_old_script_revision_is_not_reused(self):
         self._create_and_approve()
         old = {**self.script, "story_revision": "story-rev-old"}
