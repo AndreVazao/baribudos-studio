@@ -211,5 +211,13 @@ class ApprovedBookMediaPipelineTests(unittest.TestCase):
                     "corrupt-project", "corrupt-frame", approved=True
                 )
 
+
+    def test_cover_path_change_invalidates_prior_approval(self) -> None:
+        project, _story = self._project()
+        project["cover_image"] = str(self.root / "different-cover.png")
+        result = book_media_service.approved_cover(project)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "cover_asset_reference_mismatch")
+
 if __name__ == "__main__":
     unittest.main()
