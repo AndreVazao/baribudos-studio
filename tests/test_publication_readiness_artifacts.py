@@ -245,6 +245,8 @@ class VerifiedArtifactTests(unittest.TestCase):
                     "editorial_approval": {
                         "status": "approved",
                         "sha256": hashlib.sha256(cover.read_bytes()).hexdigest(),
+                        "approved_by": "test-editor",
+                        "approved_role": "editor",
                     },
                 },
                 "epub": {"pt-PT": {"file_path": str(epub)}},
