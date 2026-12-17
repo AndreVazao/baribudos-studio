@@ -78,7 +78,10 @@ class ApprovedBookMediaPipelineTests(unittest.TestCase):
             "outputs": {
                 "covers": {
                     "file_path": str(self.cover),
-                    "editorial_approval": {"status": "approved", "sha256": self._sha(self.cover)},
+                    "editorial_approval": {
+                        "status": "approved", "sha256": self._sha(self.cover),
+                        "approved_by": "editor-test", "approved_role": "editor",
+                    },
                 }
             },
         }
