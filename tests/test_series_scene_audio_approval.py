@@ -87,14 +87,6 @@ class SeriesSceneAudioApprovalTests(unittest.TestCase):
             consent_reference="consent-document-test-1",
             server_actor="owner-1",
         )
-        consent = ledger.record_voice_consent(
-            project_id="project-1",
-            story_revision="story-rev-1",
-            language="pt-PT",
-            voice_identity_id="voice-actor-1",
-            consent_reference="consent-document-test-1",
-            server_actor="owner-1",
-        )
         artifact = ledger.create_series_audio_artifact(
             project_id="project-1",
             story_revision="story-rev-1",
@@ -130,6 +122,14 @@ class SeriesSceneAudioApprovalTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg toolchain unavailable")
     def test_wrong_scene_or_illustration_binding_cannot_be_approved(self):
+        consent = ledger.record_voice_consent(
+            project_id="project-1",
+            story_revision="story-rev-1",
+            language="pt-PT",
+            voice_identity_id="voice-actor-1",
+            consent_reference="consent-document-test-1",
+            server_actor="owner-1",
+        )
         artifact = ledger.create_series_audio_artifact(
             project_id="project-1",
             story_revision="story-rev-1",
