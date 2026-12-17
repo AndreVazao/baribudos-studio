@@ -513,9 +513,22 @@ def resolve_approved_scene_audio(
             ("script_sha256", script_sha256),
             ("illustration_frame_id", scene["illustration"]["frame_id"]),
             ("illustration_sha256", scene["illustration"]["sha256"]),
+            ("voice_identity_id", artifact.get("voice_identity_id", "")),
+            ("consent_record_id", artifact.get("consent_record_id", "")),
         )
         if any(str(approval.get(key, "")) != str(expected) for key, expected in approval_bindings):
             blockers.append({"scene_id": scene_id, "reason": "scene_audio_approval_binding_mismatch"})
+            continue
+        try:
+            _require_active_voice_consent(
+                events,
+                project_id,
+                language,
+                str(artifact.get("voice_identity_id") or ""),
+                str(artifact.get("consent_record_id") or ""),
+            )
+        except SeriesAudioLedgerError as exc:
+            blockers.append({"scene_id": scene_id, "reason": str(exc)})
             continue
         if any(item.get("event_type") == "series_audio_revoked" and item.get("artifact_id") == artifact.get("artifact_id") for item in events):
             blockers.append({"scene_id": scene_id, "reason": "scene_audio_approval_revoked"})
