@@ -34,7 +34,7 @@ def is_template_source(project: Dict[str, Any], story: Dict[str, Any]) -> bool:
         story.get("template"),
         story.get("template_id"),
     )
-    if any(value is True or (isinstance(value, str) and value.strip()) for value in markers):
+    if any(value is True or (value is not None and value is not False and value != "") for value in markers):
         return True
     for value in (
         project.get("source_type"),
