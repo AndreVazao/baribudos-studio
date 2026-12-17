@@ -79,6 +79,22 @@ class SeriesSceneAudioApprovalTests(unittest.TestCase):
 
     def _create_and_approve(self):
         scene = self.script["scenes"][0]
+        consent = ledger.record_voice_consent(
+            project_id="project-1",
+            story_revision="story-rev-1",
+            language="pt-PT",
+            voice_identity_id="voice-actor-1",
+            consent_reference="consent-document-test-1",
+            server_actor="owner-1",
+        )
+        consent = ledger.record_voice_consent(
+            project_id="project-1",
+            story_revision="story-rev-1",
+            language="pt-PT",
+            voice_identity_id="voice-actor-1",
+            consent_reference="consent-document-test-1",
+            server_actor="owner-1",
+        )
         artifact = ledger.create_series_audio_artifact(
             project_id="project-1",
             story_revision="story-rev-1",
@@ -86,6 +102,8 @@ class SeriesSceneAudioApprovalTests(unittest.TestCase):
             script_sha256=self.script["script_sha256"],
             scene=scene,
             relative_path=self.relative_audio,
+            voice_identity_id="voice-actor-1",
+            consent_record_id=consent["consent_record_id"],
             server_actor="editor-1",
             actor_role="editor",
         )
@@ -119,6 +137,8 @@ class SeriesSceneAudioApprovalTests(unittest.TestCase):
             script_sha256=self.script["script_sha256"],
             scene=self.script["scenes"][0],
             relative_path=self.relative_audio,
+            voice_identity_id="voice-actor-1",
+            consent_record_id=consent["consent_record_id"],
             server_actor="editor-1",
             actor_role="editor",
         )
