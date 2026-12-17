@@ -138,7 +138,9 @@ class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            self.assertIn("max_volume: -inf dB", silence_probe.stderr, "Legacy global audio must not leak into the animatic")
+            max_volume_line = next(line for line in silence_probe.stderr.splitlines() if "max_volume:" in line)
+            max_volume = float(max_volume_line.split("max_volume:", 1)[1].split("dB", 1)[0].strip())
+            self.assertLessEqual(max_volume, -80.0, "Legacy global audio must not leak into the animatic; AAC silence may have a codec noise floor")
 
             extracted_red = root / "sample-red.png"
             extracted_blue = root / "sample-blue.png"
