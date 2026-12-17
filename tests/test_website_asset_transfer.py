@@ -41,7 +41,7 @@ class WebsiteAssetTransferTests(unittest.TestCase):
                 }}},
             }
             with patch("studio_core.services.publication_package_service._validate_artifact", side_effect=validated):
-                transfer = publisher._collect_transfer_assets("project-1", package)
+                transfer = publisher._collect_transfer_assets("project-1", package, "variant-pt")
             manifest = [item["manifest"] for item in transfer]
             self.assertEqual({item["role"] for item in manifest}, {"PUBLIC_COVER", "PAID_EBOOK"})
             self.assertTrue(all(item["asset_id"] and item["sha256"] and item["size"] for item in manifest))
@@ -86,6 +86,46 @@ class WebsiteAssetTransferTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "changed_before_transfer"):
                     publisher._upload_transfer_assets("https://website.example/api/studio/publish", "secret", transfer)
             upload.assert_not_called()
+
+
+    def test_asset_ids_are_variant_scoped_for_shared_cover_and_epub(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cover = Path(directory) / "cover.png"
+            epub = Path(directory) / "book.epub"
+            cover.write_bytes(b"cover-bytes")
+            epub.write_bytes(b"epub-bytes")
+            def validated(path, kind):
+                data = Path(path).read_bytes()
+                return {"ok": True, "path": str(path), "sha256": hashlib.sha256(data).hexdigest(),
+                        "size_bytes": len(data), "kind": kind}
+            package = {
+                "website_payload": {"language": "pt-PT"},
+                "checks": {"output_presence": {"artifact_validation": {
+                    "covers": {"ok": True, "path": str(cover)},
+                    "epub": {"pt-PT": {"ok": True, "path": str(epub)}},
+                }}},
+            }
+            with patch("studio_core.services.publication_package_service._validate_artifact", side_effect=validated):
+                first = publisher._collect_transfer_assets("project-1", package, "variant-pt")
+                second = publisher._collect_transfer_assets("project-1", package, "variant-en")
+            first_by_role = {item["manifest"]["role"]: item["manifest"] for item in first}
+            second_by_role = {item["manifest"]["role"]: item["manifest"] for item in second}
+            self.assertEqual(set(first_by_role), {"PUBLIC_COVER", "PAID_EBOOK"})
+            self.assertEqual(set(second_by_role), {"PUBLIC_COVER", "PAID_EBOOK"})
+            for role in first_by_role:
+                self.assertEqual(first_by_role[role]["sha256"], second_by_role[role]["sha256"])
+                self.assertNotEqual(first_by_role[role]["asset_id"], second_by_role[role]["asset_id"])
+
+    def test_remote_http_upload_endpoint_is_rejected_before_upload(self):
+        with patch.object(publisher.request, "urlopen") as upload:
+            with self.assertRaisesRegex(ValueError, "website_publish_https_required"):
+                publisher._upload_transfer_assets("http://website.example/api/studio/publish", "secret", [])
+        upload.assert_not_called()
+
+    def test_loopback_http_upload_endpoint_is_allowed(self):
+        with patch.object(publisher.request, "urlopen") as upload:
+            publisher._upload_transfer_assets("http://127.0.0.1:3000/api/studio/publish", "secret", [])
+        upload.assert_not_called()
 
 
 if __name__ == "__main__":
