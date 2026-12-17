@@ -230,6 +230,15 @@ export default function SeriesNarrationPanel({ projectId, language, videoData })
         <strong>5. Atualizar pacote</strong>
         <div>Estado da narração: <strong>{narrationStatus}</strong></div>
         <div>Tipo: animatic_only · finalizable: false</div>
+        {currentPackage?.audio_approval?.blockers?.length ? (
+          <ul style={{ margin: 0, paddingLeft: 20, fontSize: 12 }}>
+            {currentPackage.audio_approval.blockers.map((blocker) => (
+              <li key={`${blocker.scene_id}-${blocker.reason}`}>
+                {blocker.scene_id}: {blocker.reason}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <button type="button" onClick={handleBuildPackage} disabled={Boolean(busy)}>
           {busy === "package" ? "A gerar pacote..." : "Regenerar pacote da minissérie"}
         </button>
