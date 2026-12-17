@@ -264,6 +264,7 @@ def revoke_scene_audio(
             project_id=project_id,
             story_revision=script["story_revision"],
             language=language,
+            scene_id=scene_id,
             server_actor=principal.user_id,
             reason=reason,
         )
