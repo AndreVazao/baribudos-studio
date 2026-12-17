@@ -17,6 +17,7 @@ from studio_core.core.models import now_iso
 from studio_core.core.storage import append_json_item, read_json, update_json_item
 from studio_core.services.audiobook_service import build_audiobook
 from studio_core.services.ebook_service import build_epub
+from studio_core.services.book_media_service import approved_cover, approved_page_illustrations
 from studio_core.services.illustration_integration_service import build_video_frame_sequence
 from studio_core.services.ip_runtime_service import load_ip_runtime
 from studio_core.services.project_factory_engine import run_project_factory_engine
@@ -287,16 +288,23 @@ def _run_manual_outputs(
 
     if bool(payload.get("createEpub", False)):
         _append_log(logs, "A gerar EPUB.")
+        cover = approved_cover(project)
+        if not cover.get("ok"):
+            raise ValueError(f"EPUB bloqueado: capa {cover.get('error')}.")
         ebook_outputs: Dict[str, Any] = {}
         for language, story in story_variants.items():
+            illustrated_story, illustration_readiness = approved_page_illustrations(project, story, language)
+            if not illustration_readiness.get("ok"):
+                raise ValueError(f"EPUB bloqueado para {language}: ilustrações aprovadas em falta ou inválidas: {illustration_readiness}.")
             ebook_outputs[language] = build_epub(
-                story,
+                illustrated_story,
                 project_id=project_id,
                 project_title=project_title,
                 language=language,
                 author=str(metadata.get("author_default", "")).strip() or "Autor",
-                cover_path=(cover_output or {}).get("file_path") or project.get("cover_image") or None,
+                cover_path=cover["path"],
                 saga_id=str(runtime.get("slug", "baribudos")),
+                require_approved_media=True,
             )
         result["ebook"] = ebook_outputs
         _append_log(logs, "EPUB gerado.")
