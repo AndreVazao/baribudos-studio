@@ -144,7 +144,7 @@ def _build_video_with_audio_slideshow(
         if frame_paths:
             safe_last = Path(frame_paths[-1]).resolve().as_posix().replace("'", r"'\\''")
             lines.append(f"file '{safe_last}'")
-        concat_path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        concat_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     else:
         _write_concat_file(frame_paths, per_frame, concat_path)
 
@@ -345,7 +345,7 @@ def _concat_approved_scene_audio(
     for path in normalized:
         safe_path = path.resolve().as_posix().replace("'", r"'\\''")
         lines.append(f"file '{safe_path}'")
-    concat_path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+    concat_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     combined = temp_dir / "approved-scene-narration.wav"
     subprocess.run(
         [
