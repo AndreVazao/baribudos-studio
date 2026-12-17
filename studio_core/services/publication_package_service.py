@@ -371,7 +371,7 @@ def _validate_epub_book_media(file_path: Any, expected_page_count: int) -> Dict[
 
             cover_page = by_id.get("coverpage")
             cover_image = cover_items[0]
-            if not cover_page:
+            if cover_page is None:
                 raise ValueError("epub_cover_page_missing")
             cover_xhtml_path = posixpath.normpath(posixpath.join(base, str(cover_page.attrib.get("href", ""))))
             cover_xhtml = ET.fromstring(archive.read(cover_xhtml_path))
@@ -387,7 +387,7 @@ def _validate_epub_book_media(file_path: Any, expected_page_count: int) -> Dict[
             for index in range(1, expected_page_count + 1):
                 page_item = by_id.get(f"page{index}")
                 image_item = by_id.get(f"pageimg{index}")
-                if not page_item or not image_item:
+                if page_item is None or image_item is None:
                     raise ValueError("epub_page_manifest_entry_missing")
                 page_href = str(page_item.attrib.get("href", "")).strip()
                 page_path = posixpath.normpath(posixpath.join(base, page_href))
