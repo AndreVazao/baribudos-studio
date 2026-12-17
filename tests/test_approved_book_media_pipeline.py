@@ -114,6 +114,12 @@ class ApprovedBookMediaPipelineTests(unittest.TestCase):
                 image_path = "OEBPS/" + item.attrib["href"]
                 with Image.open(__import__("io").BytesIO(archive.read(image_path))) as image:
                     image.verify()
+            for index in range(1, 3):
+                page_path = f"OEBPS/text/page_{index:03d}.xhtml"
+                page = ET.fromstring(archive.read(page_path))
+                image_nodes = [node for node in page.iter() if node.tag.endswith("img")]
+                self.assertEqual(len(image_nodes), 1)
+                self.assertEqual(image_nodes[0].attrib["src"], f"../images/page_{index:03d}.png")
 
     def test_corrupt_image_is_rejected_before_export(self) -> None:
         project, story = self._project()
