@@ -52,6 +52,7 @@ def update_frame(
             approved_by=getattr(principal, "user_id", ""), approved_role=getattr(principal, "role", ""),
         )
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        status_code = 404 if "não encontrado" in str(exc).lower() else 409
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Não foi possível atualizar o frame.") from exc
