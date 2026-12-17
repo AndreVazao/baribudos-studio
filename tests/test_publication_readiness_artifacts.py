@@ -225,6 +225,8 @@ class VerifiedArtifactTests(unittest.TestCase):
                     "status": "approved", "approval_state": "approved", "approved": True,
                     "image_path": str(self.root / "page.png"),
                     "approved_image_sha256": hashlib.sha256((self.root / "page.png").read_bytes()).hexdigest(),
+                    "approved_by": "test-editor",
+                    "approved_role": "editor",
                 }],
             },
             "commercial": {
