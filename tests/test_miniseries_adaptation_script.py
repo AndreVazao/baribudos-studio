@@ -203,7 +203,7 @@ class MiniseriesVideoRouteTests(unittest.TestCase):
                     {"scene_id": scene["scene_id"], "narration_text": scene["narration_text"]}
                     for scene in script["scenes"]
                 ],
-                "narration_status": "not_approved",
+                "narration_status": "silent_animatic",
                 "audio_included": False,
                 "status": "animatic_only",
                 "artifact_kind": "animatic",
@@ -226,7 +226,7 @@ class MiniseriesVideoRouteTests(unittest.TestCase):
             [scene["narration_text"] for scene in captured["script"]["scenes"]],
             ["Texto literal da página um.", "Texto literal da página dois."],
         )
-        self.assertEqual(result["narration_status"], "not_approved")
+        self.assertEqual(result["narration_status"], "silent_animatic")
         self.assertFalse(result["audio_included"])
         self.assertEqual(result["artifact_kind"], "animatic")
         self.assertFalse(result["finalizable"])
