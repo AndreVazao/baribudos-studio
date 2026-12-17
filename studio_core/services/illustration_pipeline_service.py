@@ -349,6 +349,8 @@ def update_illustration_frame_status(
         next_image_path = str(image_path).strip() if image_path is not None else str(frame.get("image_path", "")).strip()
         next_approved = bool(approved) if approved is not None else bool(frame.get("approved", False))
         validation = validate_private_image(next_image_path) if next_approved else {"ok": False, "sha256": ""}
+        if next_approved and (not str(approved_by or "").strip() or str(approved_role or "").strip().lower() not in {"owner", "admin", "editor"}):
+            raise ValueError("Aprovação editorial autenticada necessária.")
         if next_approved and not validation.get("ok"):
             raise ValueError(f"Não é possível aprovar a ilustração: {validation.get('error')}.")
         next_frame = {
