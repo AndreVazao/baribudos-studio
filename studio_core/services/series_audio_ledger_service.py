@@ -317,7 +317,7 @@ def record_voice_consent(
 
 
 def revoke_voice_consent(
-    *, project_id: str, story_revision: str, language: str,
+    *, project_id: str, language: str,
     consent_record_id: str, server_actor: str, reason: str,
 ) -> Dict[str, Any]:
     events = read_ledger_events()
@@ -331,7 +331,7 @@ def revoke_voice_consent(
         "event_id": str(uuid.uuid4()),
         "event_type": "consent_revoked",
         "project_id": project_id,
-        "story_revision": story_revision,
+        "story_revision": str(grant.get("story_revision") or "unknown"),
         "language": language,
         "server_actor": server_actor,
         "consent_record_id": consent_record_id,
@@ -465,7 +465,7 @@ def approve_series_audio_artifact(
 
 
 def revoke_series_audio_artifact(
-    *, artifact_id: str, project_id: str, story_revision: str, language: str,
+    *, artifact_id: str, project_id: str, language: str,
     scene_id: str, server_actor: str, reason: str,
 ) -> Dict[str, Any]:
     events = read_ledger_events()
@@ -482,7 +482,7 @@ def revoke_series_audio_artifact(
         "event_id": str(uuid.uuid4()),
         "event_type": "series_audio_revoked",
         "project_id": project_id,
-        "story_revision": story_revision,
+        "story_revision": str(artifact.get("story_revision") or "unknown"),
         "language": language,
         "server_actor": server_actor,
         "artifact_id": artifact_id,
