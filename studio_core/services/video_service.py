@@ -306,10 +306,6 @@ def _build_silent_single(image_path: Path, output_path: Path, duration: int = 6)
             "1",
             "-i",
             str(image_path),
-            "-f",
-            "lavfi",
-            "-i",
-            "anullsrc=channel_layout=stereo:sample_rate=44100",
             "-c:v",
             "libx264",
             "-t",
@@ -318,9 +314,6 @@ def _build_silent_single(image_path: Path, output_path: Path, duration: int = 6)
             "yuv420p",
             "-vf",
             "scale=1600:900:force_original_aspect_ratio=decrease,pad=1600:900:(ow-iw)/2:(oh-ih)/2",
-            "-c:a",
-            "aac",
-            "-shortest",
             str(output_path),
         ],
         check=True,
@@ -444,8 +437,14 @@ def build_series_episode(
 
     if not sequence_frames or len(sequence_frames) != len(sequence_items):
         raise RuntimeError("approved_scene_illustration_missing_or_invalid")
-    if len(scene_ids) != len(sequence_items) or len(set(scene_ids)) != len(scene_ids) or any(not item for item in scene_ids):
+    if any(scene_ids) and (
+        len(scene_ids) != len(sequence_items)
+        or len(set(scene_ids)) != len(scene_ids)
+        or any(not item for item in scene_ids)
+    ):
         raise RuntimeError("scene_sequence_identity_invalid")
+    if ordered_tracks and len(ordered_tracks) != len(sequence_items):
+        raise RuntimeError("partial_scene_audio_cannot_be_finalized")
 
     package_id = str(uuid4())
     packaged_tracks: Dict[str, Dict[str, Any]] = {}
