@@ -104,13 +104,13 @@ def render_miniseries_package(
     result["narration_included"] = bool(audio_state["all_scenes_approved"])
     result["narration_assets_included"] = bool(audio_state["all_scenes_approved"])
     result["narration_status"] = audio_state["narration_status"]
-    all_scenes_approved = bool(audio_state["all_scenes_approved"])
-    result["status"] = "final" if all_scenes_approved else "animatic_only"
-    result["artifact_kind"] = "final_miniseries_montage" if all_scenes_approved else "animatic"
-    result["production_status"] = "final" if all_scenes_approved else "animatic_only"
-    result["finalizable"] = all_scenes_approved and bool(result.get("audio_included"))
+    is_final = bool(audio_state["all_scenes_approved"]) and bool(result.get("audio_included"))
+    result["status"] = "final" if is_final else "animatic_only"
+    result["artifact_kind"] = "final_miniseries_montage" if is_final else "animatic"
+    result["production_status"] = "final" if is_final else "animatic_only"
+    result["finalizable"] = is_final
     result["blocked_reason"] = (
-        None if result["finalizable"]
-        else "approved_narration_missing_for_one_or_more_scenes"
+        None if is_final
+        else "approved_narration_missing_or_final_media_validation_failed"
     )
     return result
