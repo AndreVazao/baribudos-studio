@@ -443,14 +443,12 @@ def build_series_episode(
         or any(not item for item in scene_ids)
     ):
         raise RuntimeError("scene_sequence_identity_invalid")
-    if ordered_tracks and len(ordered_tracks) != len(sequence_items):
-        raise RuntimeError("partial_scene_audio_cannot_be_finalized")
 
     package_id = str(uuid4())
     packaged_tracks: Dict[str, Dict[str, Any]] = {}
     expected_total_duration = 0.0
     try:
-        if ordered_tracks:
+        if all_scenes_have_audio:
             audio_package_dir = output_dir / "scene-audio" / package_id
             audio_package_dir.mkdir(parents=True, exist_ok=True)
             for scene_id, track in ordered_tracks.items():
