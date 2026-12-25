@@ -198,7 +198,7 @@ def _build_video_with_audio_slideshow(
             str(concat_path),
             "-vf",
             "scale=1600:900:force_original_aspect_ratio=decrease,pad=1600:900:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-            "-vsync",
+            "-fps_mode",
             "vfr",
             "-pix_fmt",
             "yuv420p",
@@ -254,7 +254,7 @@ def _build_silent_slideshow(
             str(concat_path),
             "-vf",
             "scale=1600:900:force_original_aspect_ratio=decrease,pad=1600:900:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-            "-vsync",
+            "-fps_mode",
             "vfr",
             "-c:v",
             "libx264",
@@ -493,8 +493,9 @@ def build_series_episode(
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
+    final_media_validated = all_scenes_have_audio and engine == "ffmpeg-scene-montage+approved-scene-audio"
     narration_status = (
-        "approved_all_scenes" if all_scenes_have_audio
+        "approved_all_scenes" if final_media_validated
         else ("partial" if ordered_tracks else "silent_animatic")
     )
     return {
@@ -507,16 +508,16 @@ def build_series_episode(
         "file_path": str(file_path),
         "engine": engine,
         "frames_used": len(sequence_frames),
-        "status": "final" if all_scenes_have_audio else "animatic_only",
-        "artifact_kind": "final_miniseries_montage" if all_scenes_have_audio else "animatic",
-        "production_status": "final" if all_scenes_have_audio else "animatic_only",
-        "finalizable": bool(all_scenes_have_audio),
-        "blocked_reason": None if all_scenes_have_audio else "approved_narration_missing_for_one_or_more_scenes",
-        "duration_seconds": expected_total_duration if all_scenes_have_audio else 6.0,
-        "audio_duration_policy": "sum_of_actual_scene_narration_durations" if all_scenes_have_audio else "no_final_duration_claim",
-        "audio_source": "approved_scene_audio" if ordered_tracks else "none",
-        "audio_included": all_scenes_have_audio,
-        "audio_assets_included": bool(packaged_tracks),
-        "scene_audio_tracks": packaged_tracks,
+        "status": "final" if final_media_validated else "animatic_only",
+        "artifact_kind": "final_miniseries_montage" if final_media_validated else "animatic",
+        "production_status": "final" if final_media_validated else "animatic_only",
+        "finalizable": bool(final_media_validated),
+        "blocked_reason": None if final_media_validated else "approved_narration_missing_or_final_media_validation_failed",
+        "duration_seconds": expected_total_duration if final_media_validated else 6.0,
+        "audio_duration_policy": "sum_of_actual_scene_narration_durations" if final_media_validated else "no_final_duration_claim",
+        "audio_source": "approved_scene_audio" if final_media_validated else "none",
+        "audio_included": final_media_validated,
+        "audio_assets_included": bool(packaged_tracks) and final_media_validated,
+        "scene_audio_tracks": packaged_tracks if final_media_validated else {},
         "narration_status": narration_status,
         }
