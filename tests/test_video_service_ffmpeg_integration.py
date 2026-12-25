@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -90,7 +91,7 @@ class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
             self.assertTrue(output_path.is_file(), "The video service did not create an MP4")
             self.assertGreater(output_path.stat().st_size, 0, "The MP4 must be non-empty; stream, codec, frame-count, duration and pixel checks below prove its media content")
             self.assertEqual(result["format"], "mp4")
-            self.assertEqual(result["engine"], "ffmpeg-slideshow-silent")
+            self.assertEqual(result["engine"], "ffmpeg-scene-animatic-silent")
             self.assertEqual(result["production_status"], "animatic_only")
             self.assertEqual(result["audio_source"], "none")
             self.assertFalse(result["audio_included"])
@@ -121,26 +122,14 @@ class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
             audio_stream = next((item for item in streams if item.get("codec_type") == "audio"), None)
 
             self.assertIsNotNone(video_stream, "MP4 is missing its video stream")
-            self.assertIsNotNone(audio_stream, "MP4 is missing its audio stream")
+            self.assertIsNone(audio_stream, "An incomplete animatic must not contain synthetic silence")
             self.assertEqual(video_stream["codec_name"], "h264")
-            self.assertEqual(audio_stream["codec_name"], "aac")
             self.assertEqual((video_stream["width"], video_stream["height"]), (1600, 900))
             self.assertGreaterEqual(int(video_stream.get("nb_read_frames", 0)), 2, "The encoded slideshow must contain both storyboard images; FFmpeg concat may add a final duration frame")
 
             duration = float(metadata["format"]["duration"])
             self.assertGreaterEqual(duration, 5.5)
             self.assertLessEqual(duration, 7.0)
-
-            silence_probe = subprocess.run(
-                ["ffmpeg", "-hide_banner", "-i", str(output_path), "-af", "volumedetect", "-f", "null", "-"],
-                check=True,
-                timeout=30,
-                capture_output=True,
-                text=True,
-            )
-            max_volume_line = next(line for line in silence_probe.stderr.splitlines() if "max_volume:" in line)
-            max_volume = float(max_volume_line.split("max_volume:", 1)[1].split("dB", 1)[0].strip())
-            self.assertLessEqual(max_volume, -80.0, "Legacy global audio must not leak into the animatic; AAC silence may have a codec noise floor")
 
             extracted_red = root / "sample-red.png"
             extracted_blue = root / "sample-blue.png"
@@ -195,6 +184,93 @@ class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
         finally:
             if temporary is not None:
                 temporary.cleanup()
+
+
+    def test_all_approved_scene_narrations_produce_final_montage_with_exact_duration(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="baribudos-final-scenes-") as temp:
+            root = Path(temp)
+            frames = []
+            tracks = {}
+            durations = (1.25, 2.25)
+            for index, duration in enumerate(durations, start=1):
+                frame = root / f"scene-{index}.png"
+                audio = root / f"scene-{index}.wav"
+                Image.new("RGB", (320, 180), (index * 70, 30, 180)).save(frame)
+                subprocess.run(
+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                     "-f", "lavfi", "-i", f"sine=frequency={400 + index * 100}:duration={duration}",
+                     "-c:a", "pcm_s16le", str(audio)],
+                    check=True, timeout=30, capture_output=True,
+                )
+                scene_id = f"scene-{index}"
+                frames.append({"index": index, "scene_id": scene_id, "image_path": str(frame)})
+                tracks[scene_id] = {
+                    "path": str(audio),
+                    "sha256": hashlib.sha256(audio.read_bytes()).hexdigest(),
+                    "duration_seconds": duration,
+                    "artifact_id": f"approved-{index}",
+                }
+
+            storage_root = root / "storage"
+            with patch.object(
+                video_service, "resolve_storage_path",
+                side_effect=lambda *parts: storage_root.joinpath(*parts),
+            ):
+                result = video_service.build_series_episode(
+                    {"title": "Synthetic approved series", "language": "pt-PT", "pages": []},
+                    {
+                        "project_id": "synthetic-final-series",
+                        "project_title": "Synthetic approved series",
+                        "language": "pt-PT",
+                        "sequence_frames": frames,
+                        "scene_audio_tracks": tracks,
+                    },
+                )
+
+            output = Path(result["file_path"])
+            self.assertTrue(output.is_file())
+            self.assertEqual(result["production_status"], "final")
+            self.assertEqual(result["artifact_kind"], "final_miniseries_montage")
+            self.assertTrue(result["finalizable"])
+            self.assertTrue(result["audio_included"])
+            self.assertEqual(result["narration_status"], "approved_all_scenes")
+            self.assertAlmostEqual(result["duration_seconds"], sum(durations), delta=0.10)
+            probe = video_service._probe_media(output)
+            self.assertIn("audio", probe["stream_types"])
+            self.assertAlmostEqual(probe["duration_seconds"], sum(durations), delta=0.20)
+
+    def test_adulterated_approved_scene_audio_is_rejected_before_render(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="baribudos-tampered-scenes-") as temp:
+            root = Path(temp)
+            frame = root / "scene.png"
+            audio = root / "scene.wav"
+            Image.new("RGB", (320, 180), (20, 80, 120)).save(frame)
+            subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                 "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5",
+                 "-c:a", "pcm_s16le", str(audio)],
+                check=True, timeout=30, capture_output=True,
+            )
+            with patch.object(
+                video_service, "resolve_storage_path",
+                side_effect=lambda *parts: root.joinpath("storage", *parts),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "checksum_changed_before_package"):
+                    video_service.build_series_episode(
+                        {"title": "Tampered", "language": "pt-PT", "pages": []},
+                        {
+                            "project_id": "tampered-series",
+                            "project_title": "Tampered",
+                            "language": "pt-PT",
+                            "sequence_frames": [{"index": 1, "scene_id": "scene-1", "image_path": str(frame)}],
+                            "scene_audio_tracks": {
+                                "scene-1": {
+                                    "path": str(audio), "sha256": "0" * 64,
+                                    "duration_seconds": 1.5, "artifact_id": "approved-but-tampered",
+                                }
+                            },
+                        },
+                    )
 
 
 if __name__ == "__main__":
