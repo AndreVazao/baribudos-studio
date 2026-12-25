@@ -52,6 +52,7 @@ class SeriesAdaptationAudioIsolationTests(unittest.TestCase):
             with (
                 patch.object(video_service, "resolve_storage_path", side_effect=lambda *parts: storage.joinpath(*parts)),
                 patch.object(video_service, "_has_ffmpeg", return_value=True),
+                patch.object(video_service, "_has_ffprobe", return_value=True),
                 patch.object(video_service, "_build_silent_slideshow", side_effect=fake_silent_renderer) as silent_renderer,
                 patch.object(video_service, "_build_video_with_audio_slideshow") as audio_renderer,
                 patch.object(
