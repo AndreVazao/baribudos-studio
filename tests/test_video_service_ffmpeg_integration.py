@@ -233,6 +233,7 @@ class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
             self.assertEqual(result["artifact_kind"], "final_miniseries_montage")
             self.assertTrue(result["finalizable"])
             self.assertTrue(result["audio_included"])
+            self.assertEqual(result["audio_source"], "approved_scene_audio")
             self.assertEqual(result["narration_status"], "approved_all_scenes")
             self.assertAlmostEqual(result["duration_seconds"], sum(durations), delta=0.10)
             probe = video_service._probe_media(output)
