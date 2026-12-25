@@ -449,6 +449,7 @@ def build_series_episode(
     package_id = str(uuid4())
     packaged_tracks: Dict[str, Dict[str, Any]] = {}
     expected_total_duration = 0.0
+    final_media_validated = False
     try:
         if all_scenes_have_audio:
             audio_package_dir = output_dir / "scene-audio" / package_id
@@ -481,6 +482,7 @@ def build_series_episode(
                 _verify_rendered_media(
                     file_path, expected_duration=expected_total_duration, require_audio=True
                 )
+                final_media_validated = True
                 engine = "ffmpeg-scene-montage+approved-scene-audio"
             else:
                 _build_silent_slideshow(sequence_frames, file_path, temp_dir, total_duration=6)
@@ -493,7 +495,6 @@ def build_series_episode(
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
-    final_media_validated = all_scenes_have_audio and engine == "ffmpeg-scene-montage+approved-scene-audio"
     narration_status = (
         "approved_all_scenes" if final_media_validated
         else ("partial" if ordered_tracks else "silent_animatic")
