@@ -103,6 +103,8 @@ def _verify_rendered_media(path: Path, *, expected_duration: float, require_audi
     if not path.is_file() or path.stat().st_size <= 0:
         raise RuntimeError("rendered_video_missing_or_empty")
     metadata = _probe_media(path)
+    if "video" not in metadata["stream_types"]:
+        raise RuntimeError("rendered_video_stream_missing")
     if require_audio and "audio" not in metadata["stream_types"]:
         raise RuntimeError("rendered_final_video_audio_stream_missing")
     if not require_audio and "audio" in metadata["stream_types"]:
