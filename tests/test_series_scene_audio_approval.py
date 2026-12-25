@@ -322,11 +322,11 @@ class MiniseriesPackageNarrationStateTests(unittest.TestCase):
             "narration_status": "approved_all_scenes",
         }
         rendered = {
-            "file_path": "/private/animatic.mp4",
+            "file_path": "/private/final-montage.mp4",
             "audio_included": True,
             "audio_assets_included": True,
-            "artifact_kind": "animatic",
-            "finalizable": False,
+            "artifact_kind": "final_miniseries_montage",
+            "finalizable": True,
         }
         with patch.object(package_service, "resolve_approved_scene_audio", return_value=audio_state), patch.object(
             package_service, "build_series_episode", return_value=rendered
