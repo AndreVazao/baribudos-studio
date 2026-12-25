@@ -306,7 +306,7 @@ class MiniseriesPackageNarrationStateTests(unittest.TestCase):
         self.project = {"id": "project-1", "title": "Teste"}
         self.story = {"title": "Teste", "language": "pt-PT"}
 
-    def test_all_scene_audio_declares_narration_included_but_never_final_episode(self):
+    def test_all_scene_audio_produces_final_montage_after_validated_audio_render(self):
         track = {
             "artifact_id": "artifact-1",
             "path": "/private/scene.wav",
@@ -322,11 +322,11 @@ class MiniseriesPackageNarrationStateTests(unittest.TestCase):
             "narration_status": "approved_all_scenes",
         }
         rendered = {
-            "file_path": "/private/animatic.mp4",
+            "file_path": "/private/final-montage.mp4",
             "audio_included": True,
             "audio_assets_included": True,
-            "artifact_kind": "animatic",
-            "finalizable": False,
+            "artifact_kind": "final_miniseries_montage",
+            "finalizable": True,
         }
         with patch.object(package_service, "resolve_approved_scene_audio", return_value=audio_state), patch.object(
             package_service, "build_series_episode", return_value=rendered
@@ -337,8 +337,8 @@ class MiniseriesPackageNarrationStateTests(unittest.TestCase):
         self.assertTrue(result["narration_included"])
         self.assertTrue(result["audio_included"])
         self.assertEqual(result["narration_status"], "approved_all_scenes")
-        self.assertEqual(result["artifact_kind"], "animatic")
-        self.assertFalse(result["finalizable"])
+        self.assertEqual(result["artifact_kind"], "final_miniseries_montage")
+        self.assertTrue(result["finalizable"])
 
     def test_partial_scene_audio_is_asset_only_and_not_declared_as_complete_narration(self):
         audio_state = {
@@ -417,10 +417,12 @@ class SeriesSceneAudioRendererTests(unittest.TestCase):
         self.assertTrue(Path(result["file_path"]).is_file())
         self.assertTrue(result["audio_included"])
         self.assertEqual(result["narration_status"], "approved_all_scenes")
-        self.assertEqual(result["engine"], "ffmpeg-slideshow+approved-scene-audio")
+        self.assertEqual(result["engine"], "ffmpeg-scene-montage+approved-scene-audio")
+        self.assertEqual(result["artifact_kind"], "final_miniseries_montage")
+        self.assertEqual(result["audio_source"], "approved_scene_audio")
         self.assertTrue(Path(result["scene_audio_tracks"]["scene-1"]["file_path"]).is_file())
         self.assertTrue(Path(result["scene_audio_tracks"]["scene-2"]["file_path"]).is_file())
-        self.assertFalse(result["finalizable"])
+        self.assertTrue(result["finalizable"])
         probe = __import__("subprocess").run(
             [shutil.which("ffprobe"), "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "default=nw=1", result["file_path"]],
             check=True, stdout=__import__("subprocess").PIPE, stderr=__import__("subprocess").PIPE, text=True,
@@ -442,6 +444,7 @@ class SeriesSceneAudioRendererTests(unittest.TestCase):
         )
         self.assertFalse(result["audio_included"])
         self.assertTrue(result["audio_assets_included"])
+        self.assertEqual(result["audio_source"], "none")
         self.assertEqual(result["narration_status"], "partial")
         self.assertFalse(result["finalizable"])
         self.assertTrue(Path(result["scene_audio_tracks"]["scene-1"]["file_path"]).is_file())

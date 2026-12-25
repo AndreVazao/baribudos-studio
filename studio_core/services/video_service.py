@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -22,6 +23,29 @@ def _has_ffmpeg() -> bool:
 
 def _has_ffprobe() -> bool:
     return shutil.which("ffprobe") is not None
+
+
+def _ffmpeg_vfr_args() -> List[str]:
+    """Select a VFR option supported by the FFmpeg binary actually installed."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg_required_for_video_render")
+    probe = subprocess.run(
+        [ffmpeg, "-hide_banner", "-h", "full"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if probe.returncode != 0:
+        raise RuntimeError("ffmpeg_capability_probe_failed")
+    help_text = probe.stdout or ""
+    if "-fps_mode" in help_text:
+        return ["-fps_mode", "vfr"]
+    if "-vsync" in help_text:
+        return ["-vsync", "vfr"]
+    raise RuntimeError("ffmpeg_variable_frame_rate_mode_unavailable")
 
 
 def _get_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -75,6 +99,42 @@ def _audio_duration_seconds(audio_path: Path) -> float:
         return max(1.0, float((result.stdout or "6").strip()))
     except Exception:
         return 6.0
+
+
+
+def _probe_media(path: Path) -> Dict[str, Any]:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise RuntimeError("ffprobe_required_for_media_validation")
+    result = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type",
+         "-of", "json", str(path)],
+        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30,
+    )
+    try:
+        metadata = json.loads(result.stdout or "{}")
+        duration = float((metadata.get("format") or {}).get("duration") or 0)
+        stream_types = [str(stream.get("codec_type") or "") for stream in metadata.get("streams") or []]
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError("media_probe_metadata_invalid") from exc
+    if duration <= 0:
+        raise RuntimeError("media_duration_invalid")
+    return {"duration_seconds": duration, "stream_types": stream_types}
+
+
+def _verify_rendered_media(path: Path, *, expected_duration: float, require_audio: bool) -> Dict[str, Any]:
+    if not path.is_file() or path.stat().st_size <= 0:
+        raise RuntimeError("rendered_video_missing_or_empty")
+    metadata = _probe_media(path)
+    if "video" not in metadata["stream_types"]:
+        raise RuntimeError("rendered_video_stream_missing")
+    if require_audio and "audio" not in metadata["stream_types"]:
+        raise RuntimeError("rendered_final_video_audio_stream_missing")
+    if not require_audio and "audio" in metadata["stream_types"]:
+        raise RuntimeError("animatic_must_not_contain_synthetic_audio")
+    if abs(metadata["duration_seconds"] - expected_duration) > 0.20:
+        raise RuntimeError("rendered_video_duration_mismatch")
+    return metadata
 
 
 def _build_fallback_frame(output_path: Path, title: str, language: str) -> None:
@@ -161,8 +221,7 @@ def _build_video_with_audio_slideshow(
             str(concat_path),
             "-vf",
             "scale=1600:900:force_original_aspect_ratio=decrease,pad=1600:900:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-            "-vsync",
-            "vfr",
+            *_ffmpeg_vfr_args(),
             "-pix_fmt",
             "yuv420p",
             str(slideshow_path),
@@ -215,21 +274,13 @@ def _build_silent_slideshow(
             "0",
             "-i",
             str(concat_path),
-            "-f",
-            "lavfi",
-            "-i",
-            "anullsrc=channel_layout=stereo:sample_rate=44100",
             "-vf",
             "scale=1600:900:force_original_aspect_ratio=decrease,pad=1600:900:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-            "-vsync",
-            "vfr",
+            *_ffmpeg_vfr_args(),
             "-c:v",
             "libx264",
             "-pix_fmt",
             "yuv420p",
-            "-c:a",
-            "aac",
-            "-shortest",
             str(output_path),
         ],
         check=True,
@@ -278,10 +329,6 @@ def _build_silent_single(image_path: Path, output_path: Path, duration: int = 6)
             "1",
             "-i",
             str(image_path),
-            "-f",
-            "lavfi",
-            "-i",
-            "anullsrc=channel_layout=stereo:sample_rate=44100",
             "-c:v",
             "libx264",
             "-t",
@@ -290,9 +337,6 @@ def _build_silent_single(image_path: Path, output_path: Path, duration: int = 6)
             "yuv420p",
             "-vf",
             "scale=1600:900:force_original_aspect_ratio=decrease,pad=1600:900:(ow-iw)/2:(oh-ih)/2",
-            "-c:a",
-            "aac",
-            "-shortest",
             str(output_path),
         ],
         check=True,
@@ -344,7 +388,11 @@ def _concat_approved_scene_audio(
             timeout=60,
         )
         normalized.append(normalized_path)
-        durations.append(float(track.get("duration_seconds") or _audio_duration_seconds(normalized_path)))
+        actual_duration = _probe_media(normalized_path)["duration_seconds"]
+        declared_duration = float(track.get("duration_seconds") or 0)
+        if declared_duration <= 0 or abs(actual_duration - declared_duration) > 0.10:
+            raise RuntimeError("approved_scene_audio_duration_changed_before_render")
+        durations.append(actual_duration)
     lines = []
     for path in normalized:
         safe_path = path.resolve().as_posix().replace("'", r"'\\''")
@@ -407,11 +455,22 @@ def build_series_episode(
         _build_fallback_frame(frame_path, project_title, language)
         fallback_image = frame_path
 
-    if not _has_ffmpeg():
-        raise RuntimeError("FFmpeg não está instalado. Não é possível gerar vídeo real.")
+    if not _has_ffmpeg() or not _has_ffprobe():
+        raise RuntimeError("ffmpeg_and_ffprobe_required_for_video_render")
+
+    if not sequence_frames or len(sequence_frames) != len(sequence_items):
+        raise RuntimeError("approved_scene_illustration_missing_or_invalid")
+    if any(scene_ids) and (
+        len(scene_ids) != len(sequence_items)
+        or len(set(scene_ids)) != len(scene_ids)
+        or any(not item for item in scene_ids)
+    ):
+        raise RuntimeError("scene_sequence_identity_invalid")
 
     package_id = str(uuid4())
     packaged_tracks: Dict[str, Dict[str, Any]] = {}
+    expected_total_duration = 0.0
+    final_media_validated = False
     try:
         if ordered_tracks:
             audio_package_dir = output_dir / "scene-audio" / package_id
@@ -437,21 +496,28 @@ def build_series_episode(
                 combined_audio, frame_durations = _concat_approved_scene_audio(
                     ordered_tracks, sequence_items, temp_dir
                 )
+                expected_total_duration = sum(frame_durations)
                 _build_video_with_audio_slideshow(
                     sequence_frames, combined_audio, file_path, temp_dir, frame_durations
                 )
-                engine = "ffmpeg-slideshow+approved-scene-audio"
+                _verify_rendered_media(
+                    file_path, expected_duration=expected_total_duration, require_audio=True
+                )
+                final_media_validated = True
+                engine = "ffmpeg-scene-montage+approved-scene-audio"
             else:
                 _build_silent_slideshow(sequence_frames, file_path, temp_dir, total_duration=6)
-                engine = "ffmpeg-slideshow-silent"
+                _verify_rendered_media(file_path, expected_duration=6, require_audio=False)
+                engine = "ffmpeg-scene-animatic-silent"
         else:
             _build_silent_single(fallback_image, file_path, duration=6)
-            engine = "ffmpeg-single-silent"
+            _verify_rendered_media(file_path, expected_duration=6, require_audio=False)
+            engine = "ffmpeg-single-animatic-silent"
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     narration_status = (
-        "approved_all_scenes" if all_scenes_have_audio
+        "approved_all_scenes" if final_media_validated
         else ("partial" if ordered_tracks else "silent_animatic")
     )
     return {
@@ -464,13 +530,15 @@ def build_series_episode(
         "file_path": str(file_path),
         "engine": engine,
         "frames_used": len(sequence_frames),
-        "status": "animatic_only",
-        "artifact_kind": "animatic",
-        "production_status": "animatic_only",
-        "finalizable": False,
-        "blocked_reason": "real_character_animation_pipeline_not_implemented",
-        "audio_source": "approved_scene_audio" if ordered_tracks else "none",
-        "audio_included": all_scenes_have_audio,
+        "status": "final" if final_media_validated else "animatic_only",
+        "artifact_kind": "final_miniseries_montage" if final_media_validated else "animatic",
+        "production_status": "final" if final_media_validated else "animatic_only",
+        "finalizable": bool(final_media_validated),
+        "blocked_reason": None if final_media_validated else "approved_narration_missing_or_final_media_validation_failed",
+        "duration_seconds": expected_total_duration if final_media_validated else 6.0,
+        "audio_duration_policy": "sum_of_actual_scene_narration_durations" if final_media_validated else "no_final_duration_claim",
+        "audio_source": "approved_scene_audio" if final_media_validated else "none",
+        "audio_included": final_media_validated,
         "audio_assets_included": bool(packaged_tracks),
         "scene_audio_tracks": packaged_tracks,
         "narration_status": narration_status,

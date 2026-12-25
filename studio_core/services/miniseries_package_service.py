@@ -17,7 +17,7 @@ from studio_core.services.video_service import build_series_episode
 
 
 class MiniseriesPackageError(ValueError):
-    """The approved story cannot be packaged as a miniseries animatic."""
+    """The approved story cannot be packaged as a final montage or animatic."""
 
 
 def prepare_miniseries_adaptation(
@@ -101,12 +101,21 @@ def render_miniseries_package(
     result["audio_approval"] = audio_state
     result["audio_included"] = bool(result.get("audio_included"))
     result["audio_assets_included"] = bool(result.get("audio_assets_included"))
-    result["narration_included"] = bool(audio_state["all_scenes_approved"])
-    result["narration_assets_included"] = bool(audio_state["tracks"])
     result["narration_status"] = audio_state["narration_status"]
-    result["status"] = "animatic_only"
-    result["artifact_kind"] = "animatic"
-    result["production_status"] = "animatic_only"
-    result["finalizable"] = False
-    result["blocked_reason"] = "real_character_animation_pipeline_not_implemented"
+    is_final = (
+        bool(audio_state["all_scenes_approved"])
+        and bool(result.get("audio_included"))
+        and bool(result.get("finalizable"))
+        and result.get("artifact_kind") == "final_miniseries_montage"
+    )
+    result["narration_included"] = is_final
+    result["narration_assets_included"] = bool(result.get("audio_assets_included"))
+    result["status"] = "final" if is_final else "animatic_only"
+    result["artifact_kind"] = "final_miniseries_montage" if is_final else "animatic"
+    result["production_status"] = "final" if is_final else "animatic_only"
+    result["finalizable"] = is_final
+    result["blocked_reason"] = (
+        None if is_final
+        else "approved_narration_missing_or_final_media_validation_failed"
+    )
     return result

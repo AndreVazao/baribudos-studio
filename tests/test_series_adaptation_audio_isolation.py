@@ -52,8 +52,13 @@ class SeriesAdaptationAudioIsolationTests(unittest.TestCase):
             with (
                 patch.object(video_service, "resolve_storage_path", side_effect=lambda *parts: storage.joinpath(*parts)),
                 patch.object(video_service, "_has_ffmpeg", return_value=True),
+                patch.object(video_service, "_has_ffprobe", return_value=True),
                 patch.object(video_service, "_build_silent_slideshow", side_effect=fake_silent_renderer) as silent_renderer,
                 patch.object(video_service, "_build_video_with_audio_slideshow") as audio_renderer,
+                patch.object(
+                    video_service, "_verify_rendered_media",
+                    return_value={"duration_seconds": 6.0, "stream_types": ["video"]},
+                ) as media_verifier,
             ):
                 result = video_service.build_series_episode(
                     {"title": "Teste", "language": "pt-PT"},
@@ -68,6 +73,7 @@ class SeriesAdaptationAudioIsolationTests(unittest.TestCase):
 
             self.assertTrue(silent_renderer.called)
             audio_renderer.assert_not_called()
+            media_verifier.assert_called_once()
             self.assertTrue(Path(result["file_path"]).is_file())
             self.assertEqual(result["status"], "animatic_only")
             self.assertEqual(result["artifact_kind"], "animatic")
