@@ -451,7 +451,7 @@ def build_series_episode(
     expected_total_duration = 0.0
     final_media_validated = False
     try:
-        if all_scenes_have_audio:
+        if ordered_tracks:
             audio_package_dir = output_dir / "scene-audio" / package_id
             audio_package_dir.mkdir(parents=True, exist_ok=True)
             for scene_id, track in ordered_tracks.items():
@@ -518,7 +518,7 @@ def build_series_episode(
         "audio_duration_policy": "sum_of_actual_scene_narration_durations" if final_media_validated else "no_final_duration_claim",
         "audio_source": "approved_scene_audio" if final_media_validated else "none",
         "audio_included": final_media_validated,
-        "audio_assets_included": bool(packaged_tracks) and final_media_validated,
-        "scene_audio_tracks": packaged_tracks if final_media_validated else {},
+        "audio_assets_included": bool(packaged_tracks),
+        "scene_audio_tracks": packaged_tracks,
         "narration_status": narration_status,
         }
