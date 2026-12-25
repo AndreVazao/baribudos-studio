@@ -274,7 +274,7 @@ class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
                     )
 
 
-    def test_missing_scene_narration_stays_silent_animatic_without_audio_assets(self) -> None:
+    def test_missing_scene_narration_stays_silent_animatic_without_audio_mux(self) -> None:
         with tempfile.TemporaryDirectory(prefix="baribudos-partial-scenes-") as temp:
             root = Path(temp)
             frames = []
@@ -314,8 +314,9 @@ class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
             self.assertEqual(result["production_status"], "animatic_only")
             self.assertFalse(result["finalizable"])
             self.assertFalse(result["audio_included"])
-            self.assertFalse(result["audio_assets_included"])
+            self.assertTrue(result["audio_assets_included"])
             self.assertEqual(result["audio_source"], "none")
+            self.assertEqual(set(result["scene_audio_tracks"]), {"scene-1"})
             probe = video_service._probe_media(Path(result["file_path"]))
             self.assertNotIn("audio", probe["stream_types"])
 
