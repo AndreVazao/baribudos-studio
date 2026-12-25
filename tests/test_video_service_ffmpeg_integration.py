@@ -321,5 +321,33 @@ class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
             self.assertNotIn("audio", probe["stream_types"])
 
 
+    def test_ffmpeg_vfr_detection_prefers_fps_mode_when_supported(self) -> None:
+        completed = subprocess.CompletedProcess(
+            args=["ffmpeg"], returncode=0, stdout="Output options: -fps_mode <mode>\n"
+        )
+        with patch.object(video_service.shutil, "which", return_value="ffmpeg"), patch.object(
+            video_service.subprocess, "run", return_value=completed
+        ) as probe:
+            self.assertEqual(video_service._ffmpeg_vfr_args(), ["-fps_mode", "vfr"])
+        self.assertEqual(probe.call_args.args[0], ["ffmpeg", "-hide_banner", "-h", "full"])
+
+    def test_ffmpeg_vfr_detection_falls_back_only_when_legacy_option_exists(self) -> None:
+        completed = subprocess.CompletedProcess(
+            args=["ffmpeg"], returncode=0, stdout="Output options: -vsync <mode>\n"
+        )
+        with patch.object(video_service.shutil, "which", return_value="ffmpeg"), patch.object(
+            video_service.subprocess, "run", return_value=completed
+        ):
+            self.assertEqual(video_service._ffmpeg_vfr_args(), ["-vsync", "vfr"])
+
+    def test_ffmpeg_vfr_detection_fails_closed_when_no_supported_option_exists(self) -> None:
+        completed = subprocess.CompletedProcess(args=["ffmpeg"], returncode=0, stdout="No VFR option")
+        with patch.object(video_service.shutil, "which", return_value="ffmpeg"), patch.object(
+            video_service.subprocess, "run", return_value=completed
+        ):
+            with self.assertRaisesRegex(RuntimeError, "ffmpeg_variable_frame_rate_mode_unavailable"):
+                video_service._ffmpeg_vfr_args()
+
+
 if __name__ == "__main__":
     unittest.main()
