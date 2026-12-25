@@ -17,7 +17,7 @@ from studio_core.services.video_service import build_series_episode
 
 
 class MiniseriesPackageError(ValueError):
-    """The approved story cannot be packaged as a miniseries animatic."""
+    """The approved story cannot be packaged as a final montage or animatic."""
 
 
 def prepare_miniseries_adaptation(
@@ -104,9 +104,13 @@ def render_miniseries_package(
     result["narration_included"] = bool(audio_state["all_scenes_approved"])
     result["narration_assets_included"] = bool(audio_state["all_scenes_approved"])
     result["narration_status"] = audio_state["narration_status"]
-    result["status"] = "animatic_only"
-    result["artifact_kind"] = "animatic"
-    result["production_status"] = "animatic_only"
-    result["finalizable"] = False
-    result["blocked_reason"] = "real_character_animation_pipeline_not_implemented"
+    all_scenes_approved = bool(audio_state["all_scenes_approved"])
+    result["status"] = "final" if all_scenes_approved else "animatic_only"
+    result["artifact_kind"] = "final_miniseries_montage" if all_scenes_approved else "animatic"
+    result["production_status"] = "final" if all_scenes_approved else "animatic_only"
+    result["finalizable"] = all_scenes_approved and bool(result.get("audio_included"))
+    result["blocked_reason"] = (
+        None if result["finalizable"]
+        else "approved_narration_missing_for_one_or_more_scenes"
+    )
     return result
