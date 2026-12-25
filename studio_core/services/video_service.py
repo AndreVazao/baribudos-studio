@@ -25,6 +25,29 @@ def _has_ffprobe() -> bool:
     return shutil.which("ffprobe") is not None
 
 
+def _ffmpeg_vfr_args() -> List[str]:
+    """Select a VFR option supported by the FFmpeg binary actually installed."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg_required_for_video_render")
+    probe = subprocess.run(
+        [ffmpeg, "-hide_banner", "-h", "full"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if probe.returncode != 0:
+        raise RuntimeError("ffmpeg_capability_probe_failed")
+    help_text = probe.stdout or ""
+    if "-fps_mode" in help_text:
+        return ["-fps_mode", "vfr"]
+    if "-vsync" in help_text:
+        return ["-vsync", "vfr"]
+    raise RuntimeError("ffmpeg_variable_frame_rate_mode_unavailable")
+
+
 def _get_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -198,8 +221,7 @@ def _build_video_with_audio_slideshow(
             str(concat_path),
             "-vf",
             "scale=1600:900:force_original_aspect_ratio=decrease,pad=1600:900:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-            "-fps_mode",
-            "vfr",
+            *_ffmpeg_vfr_args(),
             "-pix_fmt",
             "yuv420p",
             str(slideshow_path),
@@ -254,8 +276,7 @@ def _build_silent_slideshow(
             str(concat_path),
             "-vf",
             "scale=1600:900:force_original_aspect_ratio=decrease,pad=1600:900:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-            "-fps_mode",
-            "vfr",
+            *_ffmpeg_vfr_args(),
             "-c:v",
             "libx264",
             "-pix_fmt",
