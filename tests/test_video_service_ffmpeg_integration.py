@@ -273,5 +273,51 @@ class VideoServiceFFmpegIntegrationTests(unittest.TestCase):
                     )
 
 
+    def test_missing_scene_narration_stays_silent_animatic_without_audio_assets(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="baribudos-partial-scenes-") as temp:
+            root = Path(temp)
+            frames = []
+            tracks = {}
+            for index in (1, 2):
+                frame = root / f"scene-{index}.png"
+                Image.new("RGB", (320, 180), (20 * index, 80, 120)).save(frame)
+                frames.append({"index": index, "scene_id": f"scene-{index}", "image_path": str(frame)})
+            audio = root / "scene-1.wav"
+            subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                 "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5",
+                 "-c:a", "pcm_s16le", str(audio)],
+                check=True, timeout=30, capture_output=True,
+            )
+            tracks["scene-1"] = {
+                "path": str(audio),
+                "sha256": hashlib.sha256(audio.read_bytes()).hexdigest(),
+                "duration_seconds": 1.5,
+                "artifact_id": "approved-scene-1",
+            }
+            storage_root = root / "storage"
+            with patch.object(
+                video_service, "resolve_storage_path",
+                side_effect=lambda *parts: storage_root.joinpath(*parts),
+            ):
+                result = video_service.build_series_episode(
+                    {"title": "Partial narration", "language": "pt-PT", "pages": []},
+                    {
+                        "project_id": "partial-series",
+                        "project_title": "Partial narration",
+                        "language": "pt-PT",
+                        "sequence_frames": frames,
+                        "scene_audio_tracks": tracks,
+                    },
+                )
+            self.assertEqual(result["production_status"], "animatic_only")
+            self.assertFalse(result["finalizable"])
+            self.assertFalse(result["audio_included"])
+            self.assertFalse(result["audio_assets_included"])
+            self.assertEqual(result["audio_source"], "none")
+            probe = video_service._probe_media(Path(result["file_path"]))
+            self.assertNotIn("audio", probe["stream_types"])
+
+
 if __name__ == "__main__":
     unittest.main()
